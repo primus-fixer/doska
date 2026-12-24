@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 use doska_core::book::{Book, Line};
-use doska_core::clock::Clock;
+use doska_core::clock::{add_days, Clock};
 use doska_core::edit::{Change, Desk, NewLine, Patch, Spot};
 use doska_core::records::{Ink, Kind, State};
 use doska_core::repeat::Rule;
@@ -430,4 +430,26 @@ fn a_series_is_one_line() {
     // Новая строка ложится под повтором, а не над ним.
     add(&mut st, &c, line(3, "2026-12-28", "Собрать вещи"));
     assert_eq!(show(&st, &c, "2026-12-28"), ["Разминка", "Собрать вещи"]);
+}
+
+/// Месяц читается одним отрезком, а страницы те же, что по одной: с повторами, долгими событиями и переносами.
+#[test]
+fn a_month_is_the_same_as_its_pages_one_by_one() {
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), Clock::at(NOON, 0));
+    add(&mut st, &c, NewLine { time: Some(hm("9:00")), ..every(1, "2026-12-01", "Планёрка", week(&[2, 4])) });
+    add(&mut st, &c, NewLine { kind: Kind::Event, until: Some(d("2026-12-13")), ..every(2, "2026-12-10", "Вахта", Rule::Days { n: 14 }) });
+    add(&mut st, &c, NewLine { kind: Kind::Event, until: Some(d("2027-02-02")), ..line(3, "2026-12-20", "Стройка") });
+    add(&mut st, &c, NewLine { time: Some(hm("1:00")), zone: Some("Asia/Vladivostok".into()), ..line(4, "2026-12-24", "Созвон") });
+    for n in 5..9 {
+        add(&mut st, &c, NewLine { top: n == 5, ..line(n, "2026-12-24", "Дело") });
+    }
+    Desk::new(&mut st, &c).send(&[id(6), of(1, "2026-12-24")], Some(d("2026-12-26")), &Spot::End).unwrap();
+    let b = Book::new(&st, &c);
+    let days: Vec<_> = (0..50).map(|n| Some(add_days(d("2026-12-01"), n))).chain([None, Some(d("2027-02-01")), Some(d("2026-12-24"))]).collect();
+    let all = b.pages(&days).unwrap();
+    assert!(all.iter().map(|p| p.lines().count()).sum::<usize>() > 60);
+    for (day, page) in days.iter().zip(all) {
+        assert_eq!(page, b.page(*day).unwrap());
+    }
 }

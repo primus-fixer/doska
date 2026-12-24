@@ -3,7 +3,7 @@
 //! Страница собирается из записей каждый раз: дни ищутся по указателям базы ([`INDEXES`]), которые SQLite ведёт сам, — в
 //! том числе для записей, пришедших с другого устройства. Повторы в базе не размножены: дни каждой серии считаются здесь.
 
-use crate::clock::{add_days, Clock, Hm};
+use crate::clock::{add_days, days_between, Clock, Hm};
 use crate::ink::{self, Seen};
 use crate::parse::{self, Ctx, Part, Read, What};
 use crate::records::*;
@@ -16,17 +16,23 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// Указатели по дням: у мест, отметок и следов — `day`, у событий на несколько дней — ещё `until`.
+/// Указатели по дням: у мест, отметок и следов — `day`, у событий на несколько дней — ещё `until`. Последний — тексты, что
+/// поменялись недавно: по ним подсказывают цвет.
 pub(crate) const INDEXES: &str = "
     CREATE INDEX IF NOT EXISTS doska_day ON items(kind, json_extract(body, '$.day')) WHERE deleted = 0;
-    CREATE INDEX IF NOT EXISTS doska_until ON items(json_extract(body, '$.until')) WHERE deleted = 0 AND json_extract(body, '$.until') IS NOT NULL;";
+    CREATE INDEX IF NOT EXISTS doska_until ON items(json_extract(body, '$.until')) WHERE deleted = 0 AND json_extract(body, '$.until') IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS doska_words ON items(lamport) WHERE kind = 'item';";
 
 /// События, которые начались раньше и ещё идут. Указатель назван прямо: по дню начала SQLite перебирал бы все прошлые
 /// страницы (на пяти годах — 20 мс вместо долей миллисекунды).
 pub const LONG: &str = "SELECT id, body FROM items INDEXED BY doska_until WHERE deleted = 0 AND kind = 'place'
     AND json_extract(body, '$.until') IS NOT NULL AND json_extract(body, '$.until') >= ?1 AND json_extract(body, '$.day') < ?1";
+
+/// Тексты, которые поменялись после правки `?1`: последние — первыми.
+pub const WORDS: &str = "SELECT id, CASE WHEN deleted = 0 THEN body END, lamport FROM items INDEXED BY doska_words
+    WHERE kind = 'item' AND lamport > ?1 AND id NOT GLOB '*@*' ORDER BY lamport DESC LIMIT 3000";
 
 /// Строка страницы — для экрана.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -54,6 +60,13 @@ pub struct Line {
     pub repeat: Option<Every>,
     #[serde(skip)]
     pub order: String,
+}
+
+impl Line {
+    /// Стоит ли строка на этой странице: событие на несколько дней — на каждой из них.
+    fn on(&self, day: Date) -> bool {
+        self.day.is_some_and(|d| d == day || d < day && self.until.is_some_and(|u| day <= u))
+    }
 }
 
 /// Повтор строки: правило, оно же словами, и день, за который эта строка, — её могли перенести на другой.
@@ -136,19 +149,39 @@ pub struct Reading {
     pub typing: bool,
 }
 
-/// Каким цветом писали какие слова. Считается заново, только если записи поменялись: строку читают на каждую букву.
+/// Каким цветом писали какие слова — по последним строкам. Строку читают на каждую букву, поэтому слова считаются один
+/// раз, а дальше — только у строк, которые с тех пор поменялись.
 #[derive(Default)]
-pub struct Colours(Option<(u64, Seen)>);
+pub struct Colours {
+    seen: Seen,
+    lines: HashMap<String, (HashSet<String>, Ink)>,
+    /// Сколько изменений было в базе и номер последней учтённой правки.
+    at: Option<u64>,
+    last: i64,
+}
 
 impl Colours {
     pub fn of(&mut self, book: &Book) -> Res<&Seen> {
-        let now = book.st.conn().total_changes();
-        let kept = self.0.take().filter(|(at, _)| *at == now);
-        let fresh = match kept {
-            Some(kept) => kept,
-            None => (now, book.seen()?),
-        };
-        Ok(&self.0.insert(fresh).1)
+        let conn = book.st.conn();
+        let now = conn.total_changes();
+        if self.at != Some(now) {
+            let mut st = conn.prepare_cached(WORDS).map_err(text)?;
+            let rows = st.query_map([self.last], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))).map_err(text)?;
+            for row in rows {
+                let (id, body, lamport) = row.map_err(text)?;
+                self.last = self.last.max(lamport);
+                if let Some((stems, ink)) = self.lines.remove(&id) {
+                    self.seen.forget(&stems, ink);
+                }
+                if let Some(item) = body.and_then(|b| serde_json::from_str::<Item>(&b).ok()) {
+                    let stems = ink::stems(&item.text);
+                    self.seen.add(&stems, item.ink);
+                    self.lines.insert(id, (stems, item.ink));
+                }
+            }
+            self.at = Some(now);
+        }
+        Ok(&self.seen)
     }
 }
 
@@ -482,20 +515,50 @@ impl<'a> Book<'a> {
 
     /// Страница дня; `None` — «Когда-нибудь».
     pub fn page(&self, day: Option<Date>) -> Res<Page> {
-        let rows = match day {
-            Some(d) => self.between(d, d)?,
-            None => {
-                let found = self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') IS NULL", &[])?;
-                self.known(found, &self.all_series()?)?
-            }
-        };
-        let covers = |at: Option<Date>, until: Option<Date>| at == day || matches!((at, until, day), (Some(a), Some(u), Some(d)) if a <= d && d <= u);
+        Ok(self.pages(&[day])?.remove(0))
+    }
+
+    /// Несколько страниц. Соседние дни читаются вместе: неделя и месяц собираются в два-три раза быстрее.
+    pub fn pages(&self, days: &[Option<Date>]) -> Res<Vec<Page>> {
+        let mut dates: Vec<Date> = days.iter().flatten().copied().collect();
+        dates.sort_unstable();
         let mut lines = Vec::new();
-        for row in rows {
-            if covers(self.here(&row.place).0, row.place.until) {
-                lines.extend(self.build(row)?.filter(|l| covers(l.day, l.until)));
+        for near in dates.chunk_by(|a, b| days_between(*a, *b) < 8) {
+            lines.extend(self.lines(near[0], near[near.len() - 1])?);
+        }
+        days.iter()
+            .map(|day| match day {
+                Some(d) => {
+                    // Долгое событие могло попасть в два отрезка.
+                    let mut seen = HashSet::new();
+                    self.sheet(Some(*d), lines.iter().filter(|l| l.on(*d) && seen.insert(&l.id)).cloned().collect())
+                }
+                None => {
+                    let found = self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') IS NULL", &[])?;
+                    let mut lines = Vec::new();
+                    for row in self.known(found, &self.all_series()?)? {
+                        lines.extend(self.build(row)?);
+                    }
+                    self.sheet(None, lines)
+                }
+            })
+            .collect()
+    }
+
+    /// Строки, которые стоят на днях с `from` по `to`; следы — отдельно.
+    fn lines(&self, from: Date, to: Date) -> Res<Vec<Line>> {
+        let mut out = Vec::new();
+        for row in self.between(from, to)? {
+            let day = self.here(&row.place).0;
+            if day.is_some_and(|d| d <= to && row.place.until.map_or(d, |u| u.max(d)) >= from) {
+                out.extend(self.build(row)?);
             }
         }
+        Ok(out)
+    }
+
+    /// Раскладывает строки страницы: события на несколько дней, главные, остальные — и следы.
+    fn sheet(&self, day: Option<Date>, mut lines: Vec<Line>) -> Res<Page> {
         let (mut off, mut short) = (false, false);
         if let Some(d) = day {
             (off, short) = day_kind(d);
@@ -546,7 +609,8 @@ impl<'a> Book<'a> {
         let found = self.rows(
             "SELECT p.id, p.body FROM items p WHERE p.deleted = 0 AND p.kind = 'place' AND json_extract(p.body, '$.day') BETWEEN ?1 AND ?2
                AND NOT EXISTS(SELECT 1 FROM items m WHERE m.kind = 'mark' AND m.id = p.id AND m.deleted = 0)
-               AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = p.id AND g.deleted = 0)",
+               AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = p.id AND g.deleted = 0)
+               AND NOT EXISTS(SELECT 1 FROM items i WHERE i.kind = 'item' AND i.id = p.id AND json_extract(i.body, '$.kind') IN ('event', 'note'))",
             &[&a, &today.to_string()],
         )?;
         let series = self.all_series()?;
@@ -584,12 +648,6 @@ impl<'a> Book<'a> {
         Ok(None)
     }
 
-    /// Каким цветом писали какие слова — по последним строкам.
-    fn seen(&self) -> Res<Seen> {
-        let lines: Vec<(String, Item)> = self.rows("SELECT id, body FROM items WHERE kind = 'item' AND deleted = 0 AND id NOT GLOB '*@*' ORDER BY lamport DESC LIMIT 3000", &[])?;
-        Ok(Seen::learn(lines.iter().map(|(_, i)| (i.text.as_str(), i.ink))))
-    }
-
     /// Понимает строку `id`, которую пишут на странице `page`.
     pub fn read(&self, text: &str, id: &str, page: Option<Date>, how: &Reading, seen: &Seen) -> Res<Read> {
         let ctx = Ctx { today: self.clock.today(), now: self.clock.time(), page, skip: &[] };
@@ -623,17 +681,14 @@ impl<'a> Book<'a> {
 
     /// Что стоит по дням с `from` по `to` — для календаря и недели. Заметки и следы не считаются.
     pub fn days(&self, from: Date, to: Date) -> Res<Vec<DaySum>> {
-        let mut lines = Vec::new();
-        for row in self.between(from, to)? {
-            lines.extend(self.build(row)?.filter(|l| l.kind != Kind::Note));
-        }
+        let mut lines = self.lines(from, to)?;
+        lines.retain(|l| l.kind != Kind::Note);
         lines.sort_by(by_order);
         let mut out = Vec::new();
         let mut day = from;
         while day <= to && out.len() < 400 {
             let (off, short) = day_kind(day);
-            let on = |l: &&Line| l.day == Some(day) || matches!((l.day, l.until), (Some(a), Some(u)) if a <= day && day <= u);
-            let dots = lines.iter().filter(on).map(|l| Dot { ink: l.ink, done: l.state.is_some() }).collect();
+            let dots = lines.iter().filter(|l| l.on(day)).map(|l| Dot { ink: l.ink, done: l.state.is_some() }).collect();
             out.push(DaySum { day, off, short, dots });
             day = add_days(day, 1);
         }

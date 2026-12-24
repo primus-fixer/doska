@@ -456,6 +456,7 @@
   inset: calc((var(--step) - var(--lh, var(--step))) / 2) 0 auto;
   overflow: hidden;
   opacity: 0.45;
+  font-size: 0.9em;
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
@@ -1456,16 +1457,30 @@
   gap: 2px;
 }
 
+.app.phone .busy .seg {
+  flex: none;
+}
+
+@media (max-width: 400px) {
+  .app.phone .busy .seg.small button {
+    padding-inline: 8px;
+  }
+}
+
+/* На узком телефоне кнопки сжимаются, чтобы поместились все. */
 .tools {
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .tool {
+  flex: 0 1 auto;
   display: grid;
   place-items: center;
   width: 42px;
+  min-width: 0;
   height: 44px;
   padding: 0;
   border: 0;
@@ -1937,6 +1952,12 @@
 
 .screen .app.wide ~ .toast {
   bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Внизу сообщение закрыло бы строку, в которой пишут. */
+.screen .toast.up {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
 }
 
 /* ---------- Настройки ---------- */

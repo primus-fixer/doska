@@ -88,7 +88,7 @@ pub fn now(state: State<'_, AppState>, zone: Option<String>) -> Res<Now> {
 /// Страницы по дням; `null` — «Когда-нибудь».
 #[tauri::command]
 pub fn pages(state: State<'_, AppState>, days: Vec<Option<Date>>) -> Res<Vec<Page>> {
-    read(&state, |b| days.into_iter().take(62).map(|d| b.page(d)).collect())
+    read(&state, |b| b.pages(&days[..days.len().min(62)]))
 }
 
 /// Что стоит по дням — для календаря.

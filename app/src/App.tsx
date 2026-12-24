@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, KeysSheet, LockScreen, PinFlow, UpdateNotice, keyHint, openMenu, overlayOpen, store, stored, typing, useAndroidBack, useKeys, type KeyGroup, type MenuItem, type PinMode } from '@primus-fixer/kit/ui';
 import { api, LOCKED, message, type Ink, type Line, type LockStatus } from './api';
 import * as book from './book';
 import { add, type Day } from './dates';
-import { DeskContext, useDesk, type Desk, type Tab } from './desk';
+import { DeskContext, useDesk, useDeskContext, type Desk, type Tab, type Toast } from './desk';
 import { tintBars, watchKeyboard } from './fit';
 import { applyLook, loadPrefs, type LookPrefs } from './looks';
 import { useGestures, type GestureOptions } from './page/gestures';
+import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
 import DayScreen from './screens/Day';
 import MonthScreen from './screens/Month';
@@ -94,6 +95,43 @@ function lineMenu(desk: Desk, l: Line, day: Day | null): MenuItem[] {
     { label: l.repeat ? 'Удалить только это' : 'Удалить', icon: 'trash', danger: true, run: () => desk.remove(l.id) },
     ...when(!!l.repeat, { label: 'Удалить это и следующие', icon: 'trash', danger: true, run: () => desk.remove(l.id, true) }),
   ];
+}
+
+/** Сообщение внизу; закрыло бы строку, в которой пишут, — встаёт сверху. */
+function Message({ toast }: { toast: Toast }) {
+  const desk = useDeskContext();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = box.current;
+      if (!el) return;
+      el.classList.remove('up');
+      const line = document.querySelector('.entry.editing')?.getBoundingClientRect();
+      const { top, left, right } = el.getBoundingClientRect();
+      el.classList.toggle('up', !!line && line.bottom > top - 4 && line.right > left && line.left < right);
+    };
+    place();
+    // Список мог подвинуться, чтобы показать новую строку.
+    const later = requestAnimationFrame(place);
+    return () => cancelAnimationFrame(later);
+  }, [toast, desk.edit]);
+  const button = (label: string, onClick: () => void) => (
+    <button type="button" className="toast-btn" onMouseDown={keepFocus} onClick={onClick}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="toast with-action" role="status" ref={box}>
+      <span>{toast.text}</span>
+      {toast.open &&
+        button('Открыть', () => {
+          desk.hush();
+          toast.open!();
+        })}
+      {toast.next && button('И следующие', toast.next)}
+      {toast.undo != null && button('Вернуть', () => void desk.undo(toast.undo!))}
+    </div>
+  );
 }
 
 export default function App() {
@@ -396,33 +434,7 @@ export default function App() {
           />
         )}
         <ContextMenu />
-        {toast && (
-          <div className="toast with-action" role="status">
-            <span>{toast.text}</span>
-            {toast.open && (
-              <button
-                type="button"
-                className="toast-btn"
-                onClick={() => {
-                  desk.hush();
-                  toast.open!();
-                }}
-              >
-                Открыть
-              </button>
-            )}
-            {toast.next && (
-              <button type="button" className="toast-btn" onClick={toast.next}>
-                И следующие
-              </button>
-            )}
-            {toast.undo != null && (
-              <button type="button" className="toast-btn" onClick={() => void desk.undo(toast.undo!)}>
-                Вернуть
-              </button>
-            )}
-          </div>
-        )}
+        {toast && <Message toast={toast} />}
       </div>
     </DeskContext.Provider>
   );

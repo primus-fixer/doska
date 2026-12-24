@@ -189,6 +189,13 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     say({ text, undo, next: () => void spread() });
   };
 
+  /** Строка стала повтором, и номер у неё другой: следующая, которую уже пишут, остаётся под ней, а карточка — с ней. */
+  const follow = (was: string, id: string) => {
+    if (session.current?.after === was) session.current.after = id;
+    setEdit((e) => e && { ...e, hold: e.hold.map((x) => (x === was ? id : x)) });
+    setSheetState((x) => (x && 'id' in x && x.id === was ? { ...x, id } : x));
+  };
+
   /** Записывает дописанную строку: дата, время, повтор и цвет становятся её полями. */
   const finish = async (s: Session) => {
     const text = s.text.trim();
@@ -199,10 +206,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       const done = await book.act(
         async () => {
           const done = await write(false, s.key);
-          // У повтора номер строки другой: новая строка, которую уже пишут, остаётся под ним.
-          const { line } = done;
-          if (line && session.current?.after === s.id) session.current.after = line;
-          if (line) setEdit((e) => e && { ...e, hold: e.hold.map((id) => (id === s.id ? line : id)) });
+          if (done.line) follow(s.id, done.line);
           return done;
         },
         () => (s.saved ? book.patch(s.id, line) : line && book.insert(line, s.after)),

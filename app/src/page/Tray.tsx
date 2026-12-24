@@ -159,7 +159,7 @@ export function Tray() {
           <Undated />
         ) : (
           <>
-            <span className="hint small">{desk.wide ? 'Нажмите на пустую строку и пишите. Можно сразу с датой: «завтра в 15 созвон»' : 'Нажмите на строку и пишите'}</span>
+            <span className="hint small">{desk.wide ? 'Нажмите на пустую строку и пишите. Можно сразу с датой: «завтра в 15 кино»' : 'Нажмите на строку и пишите'}</span>
             {!desk.wide && (
               <button type="button" className="tool add" aria-label="Новая строка" onClick={desk.addHere}>
                 <Icon name="plus" size={24} stroke={2} />

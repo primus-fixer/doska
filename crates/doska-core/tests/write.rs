@@ -193,6 +193,27 @@ fn the_colour_is_a_hint() {
     assert_eq!(read(&st, "замеры в щите", how()).0, Some(Ink::Work));
 }
 
+/// Слова считаются один раз, а потом догоняют правки: новую строку, другой цвет, удаление через «Вернуть».
+#[test]
+fn colours_keep_up_with_edits() {
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), Clock::at(NOON, 0));
+    let mut colours = Colours::default();
+    let mut ink = |st: &Store| {
+        let b = Book::new(st, &c);
+        b.read("замеры в щите", &id(9), Some(d(DAY)), &how(), colours.of(&b).unwrap()).unwrap().ink
+    };
+    add(&mut st, &c, NewLine { ink: Ink::Work, ..line(1, DAY, "Замеры на вводе") });
+    assert_eq!(ink(&st), None, "одной записи мало");
+    let second = add(&mut st, &c, NewLine { ink: Ink::Work, ..line(2, DAY, "Замеры в шкафу") });
+    assert_eq!(ink(&st), Some(Ink::Work));
+    Desk::new(&mut st, &c).undo(&second).unwrap();
+    assert_eq!(ink(&st), None, "вторую вернули");
+    Desk::new(&mut st, &c).change(&id(1), &Patch { ink: Some(Ink::Own), ..Patch::default() }, false).unwrap();
+    add(&mut st, &c, NewLine { ink: Ink::Work, ..line(3, DAY, "Замеры на стенде") });
+    assert_eq!(ink(&st), None, "то личное, то рабочее");
+}
+
 #[test]
 fn an_exclamation_makes_it_main() {
     let dir = Tmp::new();

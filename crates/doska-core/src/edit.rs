@@ -313,8 +313,8 @@ impl<'a> Desk<'a> {
     /// Новая строка. Пустая не записывается.
     pub fn add(&mut self, new: NewLine) -> Res<Change> {
         let repeats = new.repeat.is_some();
-        let line = Some(self.put_new(new)?).filter(|_| repeats);
-        Ok(Change { line, ..self.commit()? })
+        let line = self.put_new(new)?;
+        Ok(Change { line: repeats.then_some(line), ..self.commit()? })
     }
 
     /// Возвращает номер строки: у повтора он — за первый день.

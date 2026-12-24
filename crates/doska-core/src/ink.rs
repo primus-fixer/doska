@@ -68,23 +68,29 @@ fn empty(w: &str) -> bool {
     QUIET.contains(p.as_str()) || DATES.iter().any(|d| p.starts_with(d)) || verb && usual(w).is_none()
 }
 
-fn stems(text: &str) -> HashSet<String> {
+/// Основы слов, которые о цвете что-то говорят.
+pub(crate) fn stems(text: &str) -> HashSet<String> {
     words(text).filter(|w| !empty(w) && !standard(w)).map(stem).collect()
 }
 
-/// Сколько раз слово писали каждым цветом.
+/// Сколько строк с этим словом писали каждым цветом.
 #[derive(Clone, Debug, Default)]
 pub struct Seen(HashMap<String, [u32; 2]>);
 
 impl Seen {
-    pub fn learn<'a>(lines: impl IntoIterator<Item = (&'a str, Ink)>) -> Seen {
-        let mut seen = Seen::default();
-        for (text, ink) in lines {
-            for s in stems(text) {
-                seen.0.entry(s).or_default()[(ink == Ink::Work) as usize] += 1;
+    pub(crate) fn add(&mut self, stems: &HashSet<String>, ink: Ink) {
+        for s in stems {
+            self.0.entry(s.clone()).or_default()[(ink == Ink::Work) as usize] += 1;
+        }
+    }
+
+    /// Строку переписали или удалили.
+    pub(crate) fn forget(&mut self, stems: &HashSet<String>, ink: Ink) {
+        for s in stems {
+            if let Some(n) = self.0.get_mut(s) {
+                n[(ink == Ink::Work) as usize] = n[(ink == Ink::Work) as usize].saturating_sub(1);
             }
         }
-        seen
     }
 
     /// Личным и рабочим; `except` — строка, которую сейчас пишут: сама себе она не пример.
@@ -149,7 +155,11 @@ mod tests {
 
     #[test]
     fn what_was_written_before_matters_more() {
-        let learn = |lines: &[(&'static str, Ink)]| Seen::learn(lines.iter().copied());
+        let learn = |lines: &[(&'static str, Ink)]| {
+            let mut seen = Seen::default();
+            lines.iter().for_each(|(text, ink)| seen.add(&stems(text), *ink));
+            seen
+        };
         let ink = |seen: &Seen, text: &str| guess(text, seen, None).map(|g| g.0);
         let (own, work) = (Ink::Own, Ink::Work);
         assert_eq!(ink(&learn(&[("калибровка", work)]), "калибровка"), None, "одна запись — рано");
@@ -160,6 +170,11 @@ mod tests {
         // Строка, которую пишут, сама себе не пример: записали её личной ручкой — подсказка не пропадает.
         let seen = learn(&[("смета", own)]);
         assert_eq!(guess("смета на кабель", &seen, Some(("смета", own))).map(|g| g.0), Some(work));
+        // Переписали строку другим цветом — прежний не считается.
+        let mut seen = learn(&[("смета на ремонт", own), ("смета на забор", own)]);
+        seen.forget(&stems("смета на забор"), own);
+        seen.add(&stems("смета на забор"), work);
+        assert_eq!(ink(&seen, "смета"), None);
     }
 
     #[test]

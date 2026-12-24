@@ -1,7 +1,7 @@
 //! Страница дня целиком: записи в настоящей базе, два устройства, часы в разных городах. Номера «случай N» — из таблицы
 //! «Трудные случаи» в docs/plan.md.
 
-use doska_core::book::{Book, LONG};
+use doska_core::book::{Book, LONG, WORDS};
 use doska_core::clock::Clock;
 use doska_core::edit::{Change, Desk, History, NewLine, Patch, Spot};
 use doska_core::records::{Ink, Kind, State};
@@ -374,6 +374,7 @@ fn pages_are_found_by_index() {
         ("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') IS NULL", "INDEX doska_day (kind=? AND <expr>=?)"),
         ("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'trace' AND json_extract(body, '$.day') = '2026-12-24'", "INDEX doska_day (kind=? AND <expr>=?)"),
         (&LONG.replace("?1", "'2026-12-24'"), "INDEX doska_until (<expr>>?)"),
+        (&WORDS.replace("?1", "5"), "INDEX doska_words (lamport>?)"),
     ] {
         let mut q = st.conn().prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
         let plan: Vec<String> = q.query_map([], |r| r.get(3)).unwrap().map(Result::unwrap).collect();

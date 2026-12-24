@@ -187,7 +187,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
           onKeyDown={keys}
           onBlur={() => desk.commit(line.id)}
         />
-        {editing && desk.fresh && desk.edit!.draft && desk.edit!.empty && <span className="example">Например: завтра в 15 созвон</span>}
+        {editing && desk.fresh && desk.edit!.draft && desk.edit!.empty && <span className="example">Например: завтра в 15 кино</span>}
         <Strike line={line} text={text} />
       </div>
       <span className="tail">
