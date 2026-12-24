@@ -6,7 +6,7 @@ name: Сборки
 # по нему приложение предлагает обновиться.
 on:
   push:
-    branches: [main, stage-1]
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
