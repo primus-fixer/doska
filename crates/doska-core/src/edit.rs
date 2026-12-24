@@ -7,11 +7,14 @@
 //! стало. По нему действие отменяется. Запись, которую успели поменять ещё раз (сами или с другого устройства), отмена не
 //! трогает.
 
-use crate::book::{own, Book, Series, Step};
+use crate::book::{own, Book, Reading, Series, Step};
 use crate::clock::{add_days, days_between, Clock, Hm};
+use crate::ink::Seen;
 use crate::order;
+use crate::parse::Read;
 use crate::records::*;
 use crate::repeat::Rule;
+use crate::words;
 use crate::{text, Res};
 use jiff::civil::Date;
 use kit_core::store::{EventBody, Store};
@@ -88,6 +91,32 @@ pub struct Patch {
     #[serde(deserialize_with = "given")]
     pub until: Option<Option<Date>>,
     pub note: Option<String>,
+}
+
+/// Строка, которую дописали: понятое из неё станет полями дела.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Written {
+    pub id: String,
+    pub text: String,
+    /// Строки ещё нет в базе: с чем её начали.
+    pub new: Option<NewLine>,
+    pub how: Reading,
+}
+
+/// Что стало с дописанной строкой.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Wrote {
+    /// Ушла на другую страницу или стала повтором: на какой день и что сказать — «завтра, 15:00».
+    pub went: Option<Went>,
+    /// Просили сделать главным, а главных на этот день уже три.
+    pub full: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Went {
+    pub day: Option<Date>,
+    pub said: String,
 }
 
 /// Поле пришло: `null` — `Some(None)`, а не «нет поля».
@@ -317,6 +346,74 @@ impl<'a> Desk<'a> {
             Some(rule) if new.day.is_some() => self.repeats(&new.id, Some(rule)),
             _ => Ok(new.id),
         }
+    }
+
+    /// Строку дописали: понятое — дата, время, повтор — становится полями дела. Всё это одно действие.
+    pub fn write(&mut self, w: Written, seen: &Seen) -> Res<(Change, Wrote)> {
+        let page = match &w.new {
+            Some(n) => n.day,
+            None => self.page_of(&w.id)?,
+        };
+        let mut r = self.book().read(&w.text, &w.id, page, &w.how, seen)?;
+        if r.text.is_empty() {
+            // Одни дата и время, а самого дела нет: строка остаётся, как написана.
+            r = Read { text: tidy(&w.text), ..Read::default() };
+        }
+        let (rule, top, ink) = (r.repeat.clone(), r.top, r.ink.unwrap_or(w.how.pen));
+        let zone = r.zone.map(str::to_string);
+        let mut id = w.id.clone();
+        match w.new {
+            Some(n) => {
+                let day = r.day.or(n.day);
+                self.put_new(NewLine {
+                    id: w.id.clone(),
+                    // «Сразу после» — только на своей странице.
+                    after: n.after.filter(|_| day == page),
+                    day,
+                    text: r.text,
+                    kind: r.kind.unwrap_or(n.kind),
+                    ink,
+                    zone: if r.time.is_some() { zone } else { n.zone },
+                    time: r.time.or(n.time),
+                    dur: r.dur.or(n.dur),
+                    until: r.until.or(n.until),
+                    top: n.top,
+                    repeat: None,
+                })?;
+            }
+            None => {
+                // День повтора остаётся на месте: новое правило само скажет, какой день первый.
+                let to = r.day.filter(|d| Some(*d) != page && (rule.is_none() || split_day(&id).is_none()));
+                if let Some(to) = to {
+                    let order = self.order_at(Some(to), None, &id)?;
+                    self.take_to(&id, Some(to), order, w.how.was.is_some() && rule.is_none())?;
+                }
+                let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), note: None };
+                self.patch(&id, &p)?;
+            }
+        }
+        if let Some(rule) = &rule {
+            id = self.repeats(&id, Some(rule.clone()))?;
+        }
+        let mut wrote = Wrote::default();
+        // Пустая строка не записывается.
+        if let Some(place) = self.book().place(&id)? {
+            let (day, time) = self.book().here(&place);
+            if let (true, Some(d)) = (top, day) {
+                wrote.full = self.slot_of(d, &id)?.is_none() && !self.make_top(d, &id)?;
+            }
+            if rule.is_some() || day != page {
+                let when = words::when(day, self.clock.today());
+                let label = rule.as_ref().map(Rule::label);
+                let since = day.filter(|_| label.is_some() && day != page).map(|d| format!("с {}", words::day_month(d, self.clock.today())));
+                let time = time.map(|t| t.to_string().trim_start_matches('0').to_string()).map(|t| if t.starts_with(':') { format!("0{t}") } else { t });
+                let ink = (ink != w.how.pen).then(|| if ink == Ink::Work { "рабочее" } else { "личное" }.to_string());
+                let said: Vec<String> = [Some(label.unwrap_or(when)), time, since, ink].into_iter().flatten().collect();
+                wrote.went = Some(Went { day, said: said.join(", ") });
+            }
+        }
+        let line = (id != w.id).then_some(id);
+        Ok((Change { line, ..self.commit()? }, wrote))
     }
 
     /// Меняет поля строки. `next` — у этого дня повтора и у всех следующих.

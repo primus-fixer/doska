@@ -4,6 +4,8 @@
 //! том числе для записей, пришедших с другого устройства. Повторы в базе не размножены: дни каждой серии считаются здесь.
 
 use crate::clock::{add_days, Clock, Hm};
+use crate::ink::{self, Seen};
+use crate::parse::{self, Ctx, Part, Read, What};
 use crate::records::*;
 use crate::repeat::Rule;
 use crate::{text, Res};
@@ -11,7 +13,7 @@ use jiff::civil::Date;
 use kit_core::calendar;
 use kit_core::store::Store;
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashSet};
@@ -115,6 +117,23 @@ pub struct DaySum {
 pub struct Dot {
     pub ink: Ink,
     pub done: bool,
+}
+
+/// Как читать строку, которую пишут.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Reading {
+    /// Что было в готовой строке, когда её открыли: понимаем только новые слова — «отчёт за 25.12» от правки опечатки не
+    /// уедет на 25-е.
+    pub was: Option<String>,
+    /// Слова, которые велели оставить текстом ([`Part::words`]).
+    pub skip: Vec<String>,
+    /// Ручка в руке.
+    pub pen: Ink,
+    /// Подсказывать ли цвет по словам.
+    pub guess: bool,
+    /// Ещё пишут: недописанное короткое слово на цвет не влияет, иначе «акт» мигал бы в «актёре».
+    pub typing: bool,
 }
 
 /// Нерабочий ли день и сокращён ли — по производственному календарю.
@@ -547,6 +566,38 @@ impl<'a> Book<'a> {
             }
         }
         Ok(None)
+    }
+
+    /// Каким цветом писали какие слова — по последним строкам.
+    pub fn seen(&self) -> Res<Seen> {
+        let lines: Vec<(String, Item)> = self.rows("SELECT id, body FROM items WHERE kind = 'item' AND deleted = 0 AND id NOT GLOB '*@*' ORDER BY lamport DESC LIMIT 3000", &[])?;
+        Ok(Seen::learn(lines.iter().map(|(_, i)| (i.text.as_str(), i.ink))))
+    }
+
+    /// Понимает строку `id`, которую пишут на странице `page`.
+    pub fn read(&self, text: &str, id: &str, page: Option<Date>, how: &Reading, seen: &Seen) -> Res<Read> {
+        let ctx = Ctx { today: self.clock.today(), now: self.clock.time(), page, skip: &[] };
+        let mut skip = how.skip.clone();
+        if let Some(was) = &how.was {
+            skip.extend(parse::read(was, ctx).parts.into_iter().flat_map(|p| p.words));
+        }
+        let mut r = parse::read(text, Ctx { skip: &skip, ..ctx });
+        if r.ink.is_none() && how.guess {
+            let half = r.text.rsplit(|c: char| !c.is_alphabetic()).next().filter(|w| how.typing && !w.is_empty() && w.chars().count() <= 4);
+            let words = &r.text[..r.text.len() - half.map_or(0, str::len)];
+            let now: Option<Item> = self.item(id)?;
+            let hint = ink::guess(words, seen, now.as_ref().map(|i| (i.text.as_str(), i.ink)));
+            // Ручка и так пишет этим цветом — подсказывать нечего.
+            if let Some((ink, why)) = hint.filter(|(ink, _)| *ink != how.pen) {
+                let label = if ink == Ink::Work { "рабочее" } else { "личное" };
+                let key = format!("цвет {label}");
+                if !skip.contains(&key) {
+                    r.ink = Some(ink);
+                    r.parts.push(Part { what: What::Ink, label: label.into(), words: vec![key], why: Some(why) });
+                }
+            }
+        }
+        Ok(r)
     }
 
     /// Недоделанное до этого дня уже разобрано: больше о нём не спрашиваем.
