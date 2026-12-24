@@ -19,7 +19,8 @@
         "height": 780,
         "minWidth": 380,
         "minHeight": 600,
-        "decorations": false
+        "decorations": false,
+        "scrollBarStyle": "fluentOverlay"
       }
     ],
     "security": {

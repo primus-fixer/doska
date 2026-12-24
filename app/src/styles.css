@@ -20,6 +20,16 @@
   overflow: hidden;
 }
 
+/* Полосы прокрутки тонкие и в цвет чернил: на развороте их две, и одна стоит посередине книги. В Windows они ещё и поверх
+   страницы — `scrollBarStyle` в tauri.conf.json. */
+.screen {
+  scrollbar-color: color-mix(in srgb, var(--page-ink, var(--ink)) 30%, transparent) transparent;
+}
+
+.screen * {
+  scrollbar-width: thin;
+}
+
 .app.wide,
 .app.phone {
   height: 100%;
