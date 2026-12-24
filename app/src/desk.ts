@@ -238,12 +238,12 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
       if (!l || l.kind !== 'task') return;
       const mark: Mark | null = l.state ? null : 'done';
       void desk.run(
-        () => api.lineMark(id, mark),
+        () => api.lineMark(id, mark, null),
         () => book.patch(id, { state: mark }),
       );
     },
     mark(id: string, mark: Mark | null, text: string) {
-      void desk.act(text, () => api.lineMark(id, mark));
+      void desk.act(text, () => api.lineMark(id, mark, null));
     },
     star(id: string, on: boolean) {
       const s = session.current;

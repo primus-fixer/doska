@@ -68,12 +68,16 @@ export function focusText(el: HTMLElement, x?: number, y?: number) {
   sel?.addRange(range);
 }
 
-/** То, что прокручивается: страница дня и неделя. */
-const LISTS = '.leaf-scroll, .weekbody, .weekgrid';
+/** Список, который прокручивается вместе со строкой. */
+function listOf(el: HTMLElement): HTMLElement | null {
+  let p = el.parentElement;
+  while (p && !/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement;
+  return p;
+}
 
 /** Строка, в которой пишут, не прячется под панелью: список подвигается сам, страница вокруг — нет. */
 function reveal(el: HTMLElement) {
-  const list = el.closest(LISTS);
+  const list = listOf(el);
   if (!list) return;
   const a = el.getBoundingClientRect();
   const b = list.getBoundingClientRect();
@@ -103,7 +107,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
   }, [editing]);
   // Выехала клавиатура телефона или выбор времени — страница стала ниже.
   useEffect(() => {
-    const list = editing && text.current?.closest(LISTS);
+    const list = editing && text.current && listOf(text.current);
     if (!list) return;
     const ro = new ResizeObserver(() => text.current && reveal(text.current));
     ro.observe(list);

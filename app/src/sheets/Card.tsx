@@ -90,7 +90,7 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
   return (
     <Sheet title={KINDS.find(([k]) => k === line.kind)![1]} label="Карточка" className="card" onClose={close}>
       <div className={`card-text ${line.ink}`}>
-        <MarkButton line={line} onToggle={() => !fresh && void desk.run(() => api.lineMark(id, line.state ? null : 'done'))} />
+        <MarkButton line={line} onToggle={() => !fresh && void desk.run(() => api.lineMark(id, line.state ? null : 'done', session))} />
         <textarea
           ref={field}
           rows={1}

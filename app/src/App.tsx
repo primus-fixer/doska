@@ -4,7 +4,7 @@ import { api, LOCKED, message, type Line, type LockStatus } from './api';
 import * as book from './book';
 import { add, type Day } from './dates';
 import { DeskContext, useDesk, type Desk, type Tab } from './desk';
-import { watchKeyboard } from './fit';
+import { tintBars, watchKeyboard } from './fit';
 import { applyLook, loadPrefs, type LookPrefs } from './looks';
 import { useGestures, type GestureOptions } from './page/gestures';
 import { Tray } from './page/Tray';
@@ -52,7 +52,8 @@ const KEYS: KeyGroup[] = [
 ];
 
 function useWide(): boolean {
-  const query = '(min-width: 900px)';
+  // Телефон на боку бывает широким, но низким: колонка меню и шкала рядом там не помещаются.
+  const query = '(min-width: 900px) and (min-height: 461px)';
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const mq = window.matchMedia(query);
@@ -295,6 +296,10 @@ export default function App() {
     },
     !locked && (!!pinFlow || !!desk.sheet || !!desk.edit || !home),
   );
+
+  // Под строкой состояния — сама страница, а в настройках и на экране входа — рама.
+  const framed = locked || !!pinFlow || desk.tab === 'settings' || wide;
+  useEffect(() => tintBars(framed ? '--bg' : '--page-bg', wide || locked || pinFlow ? '--bg' : '--surf'), [framed, wide, locked, pinFlow, theme, prefs]);
 
   const { tab, sheet, drag, toast } = desk;
   const writing = tab === 'day' || tab === 'week' || tab === 'someday' || (tab === 'month' && !wide);

@@ -73,6 +73,15 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
       node.style.transform = `translate(${x - b.left - g.grab[0]}px, ${y - b.top - g.grab[1]}px) rotate(-.6deg)`;
     };
 
+    /** Место в списке: перед какой строкой. */
+    const spot = (rows: HTMLElement, line: Line, y: number): Over => {
+      const list = [...rows.querySelectorAll<HTMLElement>('.entry[data-id]:not(.span)')].filter((r) => r.dataset.id !== line.id || r.dataset.moved !== undefined);
+      const index = list.filter((r) => {
+        const b = r.getBoundingClientRect();
+        return b.top + b.height / 2 < y;
+      }).length;
+      return { day: dayOf(rows), index, before: list[index]?.dataset.id ?? null };
+    };
     /** Куда попадёт дело: час на шкале, место в списке или просто день (полоса дней, «Без дня», меню). */
     const aim = (x: number, y: number): Over | null => {
       if (!g?.line) return null;
@@ -88,17 +97,12 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         }
         const drop = n.closest<HTMLElement>('[data-drop]');
         if (!drop) continue;
-        const day = dayOf(drop);
-        if (!drop.classList.contains('rows')) return { day, end: true };
-        const id = g.line.id;
-        const list = [...drop.querySelectorAll<HTMLElement>('.entry[data-id]:not(.span)')].filter((r) => r.dataset.id !== id || r.dataset.moved !== undefined);
-        const index = list.filter((r) => {
-          const b = r.getBoundingClientRect();
-          return b.top + b.height / 2 < y;
-        }).length;
-        return { day, index, before: list[index]?.dataset.id ?? null };
+        return drop.classList.contains('rows') ? spot(drop, g.line, y) : { day: dayOf(drop), end: true };
       }
-      return null;
+      // Чуть выше списка — значит, на первое место.
+      const rows = document.elementFromPoint(x, y)?.closest('.leaf')?.querySelector<HTMLElement>('.rows');
+      const above = rows ? rows.getBoundingClientRect().top - y : 0;
+      return rows && above > 0 && above < 60 ? spot(rows, g.line, y) : null;
     };
     const place = () => {
       if (!g) return;
@@ -233,9 +237,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         const dur = Math.max(15, Math.round((g.was! + (dy / HOUR) * 60) / 15) * 15);
         if (dur !== g.dur) {
           g.dur = dur;
-          book.patch(g.line.id, { dur });
-          live.current.setDrag((d) => d && { ...d });
-          el.querySelector<HTMLElement>(`.blk[data-id="${g.line.id}"]`)?.style.setProperty('height', `${(Math.max(dur, 30) / 60) * HOUR - 2}px`);
+          stretch(g.line.id, dur);
         }
       } else if (g.mode === 'drag') {
         // Палец чуть дрогнул — это ещё не перенос, а меню.
@@ -245,6 +247,9 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         place();
       }
     };
+    /** Дело на шкале тянется за указателем. */
+    const stretch = (id: string, dur: number) =>
+      el.querySelector<HTMLElement>(`.blk[data-id="${id}"]`)?.style.setProperty('height', `${(Math.max(dur, 30) / 60) * HOUR - 2}px`);
     /** Страница едет за пальцем, пока её перелистывают. */
     const slide = (x: number) => {
       const list = el.querySelector<HTMLElement>('.leaf-scroll');
@@ -252,10 +257,12 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
     };
 
     const up = (e: PointerEvent) => {
-      if (!g || e.pointerId !== g.pointer) return;
+      if (g && e.pointerId === g.pointer) finish(e.clientX, e.type === 'pointercancel');
+    };
+    const finish = (x: number, cancel: boolean) => {
+      if (!g) return;
       window.clearTimeout(g.timer);
       const desk = live.current;
-      const cancel = e.type === 'pointercancel';
       const was = g;
       g = null;
       if (was.mode) {
@@ -263,7 +270,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         mute = true;
         window.setTimeout(() => (mute = false), 60);
       }
-      const dx = e.clientX - was.x;
+      const dx = x - was.x;
       if (was.mode === 'strike') {
         const ok = !cancel && !!was.far;
         was.api?.end(ok);
@@ -276,7 +283,12 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
       } else if (was.mode === 'resize' && was.line) {
         const { id } = was.line;
         const dur = was.dur!;
-        if (dur !== was.was) void desk.run(() => api.lineChange(id, { dur }, null));
+        if (cancel) stretch(id, was.was!);
+        else if (dur !== was.was)
+          void desk.run(
+            () => api.lineChange(id, { dur }, null),
+            () => book.patch(id, { dur }),
+          );
       } else if (was.mode === 'drag' && was.line) {
         const over = desk.drag?.over;
         // Дело остаётся бледным на старом месте, пока не встанет на новое: ничего не прыгает.
@@ -285,6 +297,13 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         el.querySelector('.ghost')?.classList.add('done');
         if (!cancel && was.held && !was.shift) options.current.menu(was.line, dayOf(was.row), was.x, was.y);
       }
+    };
+    /** Esc — передумали: дело остаётся, где было. */
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !g?.mode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(g.lx, true);
     };
 
     const click = (e: MouseEvent) => {
@@ -327,6 +346,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
     el.addEventListener('click', click, true);
     el.addEventListener('contextmenu', context);
     el.addEventListener('touchmove', hold, { passive: false });
+    window.addEventListener('keydown', escape, true);
     return () => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
@@ -335,6 +355,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
       el.removeEventListener('click', click, true);
       el.removeEventListener('contextmenu', context);
       el.removeEventListener('touchmove', hold);
+      window.removeEventListener('keydown', escape, true);
     };
   }, [ref, live, options]);
 }

@@ -204,7 +204,7 @@ export const demoBook = {
       if (top && d) get(id).top = free(d);
     }),
   lineChange: (id: string, p: Patch, session: string | null) => act(session, () => change(id, p)),
-  lineMark: (id: string, mark: Mark | null) => act(null, () => void (get(id).state = mark)),
+  lineMark: (id: string, mark: Mark | null, session: string | null) => act(session, () => void (get(id).state = mark)),
   lineStar: (id: string, on: boolean, session: string | null) =>
     act(session, () => {
       const it = get(id);

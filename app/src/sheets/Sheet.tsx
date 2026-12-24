@@ -13,6 +13,10 @@ export function Sheet({ title, label, onClose, children, className = '' }: { tit
       if (back.current instanceof HTMLElement && document.contains(back.current)) back.current.focus({ preventScroll: true });
     };
   }, []);
+  // Нажатая кнопка исчезла (выбрали день — календарь закрылся): фокус остаётся в окне, а не уходит на страницу под ним.
+  useEffect(() => {
+    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+  });
   // Выехала клавиатура телефона, окно стало ниже — поле, в котором пишут, остаётся на виду.
   useEffect(() => {
     const el = box.current;

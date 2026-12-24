@@ -11,15 +11,30 @@
    панели — растёт не больше чем на четверть (--page-f — для букв, --page-fl — для междустрочия), а в самых тесных
    местах, где часы и нижняя панель, — на восьмую (--page-ft). */
 
+/* Строка состояния, вырез камеры и полоса навигации телефона: сбоку отступает всё, сверху и снизу — содержимое, а бумага
+   и доска тянутся под строку состояния. */
 .screen {
   position: relative;
   height: calc(100% - var(--kb, 0px));
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   overflow: hidden;
 }
 
 .app.wide,
 .app.phone {
   height: 100%;
+}
+
+.app.wide {
+  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+}
+
+.app.phone .page {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.app.phone .inner {
+  padding-top: max(16px, 10px + env(safe-area-inset-top, 0px));
 }
 
 .side-gap {
@@ -1528,8 +1543,14 @@
 
 /* ---------- Окна поверх ---------- */
 
+.screen .sheet-back {
+  grid-template-rows: minmax(0, 1fr);
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
+}
+
 .screen .sheet {
-  max-height: calc(100% - 8px);
+  max-height: 100%;
   outline: 0;
   box-shadow: 0 0 0 1px var(--line);
 }
@@ -1775,11 +1796,11 @@
 
 .screen .toast {
   position: absolute;
-  bottom: 136px;
+  bottom: calc(130px + max(6px, env(safe-area-inset-bottom, 0px)));
 }
 
 .screen .app.wide ~ .toast {
-  bottom: 100px;
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---------- Настройки ---------- */
@@ -1883,4 +1904,46 @@
 .handbtn.on {
   border-color: var(--own);
   background: var(--ownBg);
+}
+
+/* ---------- Мало высоты ---------- */
+
+/* Телефон на боку или с клавиатурой: «Месяц» прокручивается целиком. */
+@media (max-height: 560px) {
+  .app.phone .monthpage {
+    overflow: hidden auto;
+  }
+
+  .app.phone .monthpage .below {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+/* На боку дата, «Сделано» и переключатель — в одну строку, а в нижней панели — одни значки. */
+@media (max-height: 460px) and (min-width: 600px) {
+  .app.phone .datehead:has(> .seg) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    padding-block: 2px;
+  }
+
+  .app.phone .datehead:has(> .seg) > * {
+    grid-column: auto;
+  }
+
+  .app.phone .datehead > .datebtns {
+    order: 1;
+  }
+
+  .app.phone .bottomnav button {
+    min-height: 44px;
+  }
+
+  .app.phone .bottomnav span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

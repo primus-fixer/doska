@@ -107,8 +107,8 @@ pub fn line_change(state: State<'_, AppState>, id: String, patch: Patch, session
 }
 
 #[tauri::command]
-pub fn line_mark(state: State<'_, AppState>, id: String, mark: Option<Mark>) -> Res<Done> {
-    act(&state, None, |d| d.mark(&id, mark))
+pub fn line_mark(state: State<'_, AppState>, id: String, mark: Option<Mark>, session: Option<String>) -> Res<Done> {
+    act(&state, session.as_deref(), |d| d.mark(&id, mark))
 }
 
 #[tauri::command]

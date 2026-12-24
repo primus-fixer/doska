@@ -1,4 +1,4 @@
-// Как страница помещается на телефоне: клавиатура и крупный шрифт системы.
+// Как страница помещается на телефоне: крупный шрифт системы, клавиатура, значки строки состояния.
 import { isMobileApp } from './api';
 
 /** Во сколько раз система увеличила текст. WebView на Android умножает и размер букв, и междустрочие — даже заданное в
@@ -54,4 +54,18 @@ export function watchKeyboard(): () => void {
     document.removeEventListener('focusin', fit);
     document.removeEventListener('focusout', fit);
   };
+}
+
+/** Значки строки состояния и полосы навигации — тёмные на светлом и наоборот. Android знает только тему телефона, а у
+ * «Доски» она своя. `top`, `bottom` — переменные с цветом под ними; мост — scripts/android-patch.sh. */
+export function tintBars(top: string, bottom: string): void {
+  const bars = (window as { DoskaBars?: { set(darkOnTop: boolean, darkBelow: boolean): void } }).DoskaBars;
+  if (!bars) return;
+  const style = getComputedStyle(document.documentElement);
+  const light = (name: string) => {
+    const hex = style.getPropertyValue(name).trim();
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return r * 0.3 + g * 0.59 + b * 0.11 > 140;
+  };
+  bars.set(light(top), light(bottom));
 }

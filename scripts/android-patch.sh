@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Своя донастройка Android-проекта «Доски» — после общей из kit (название, иконки, разрешения сети, запрет копии
-# Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут.
+# Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут, а значки
+# строки состояния видно в любой теме «Доски».
 #
 #   bash scripts/android-patch.sh <gen/android>
 set -euo pipefail
@@ -16,6 +17,11 @@ if ! grep -q 'android:windowSoftInputMode' "$MANIFEST"; then
   sed -i '0,/<activity/s//<activity\n            android:windowSoftInputMode="adjustResize"/' "$MANIFEST"
 fi
 
+# Короткая вибрация, когда дело подняли пальцем.
+if ! grep -q 'android.permission.VIBRATE' "$MANIFEST"; then
+  sed -i 's#<application#<uses-permission android:name="android.permission.VIBRATE" />\n    <application#' "$MANIFEST"
+fi
+
 ACTIVITY=$(find "$MAIN" -name MainActivity.kt | head -1)
 [ -n "$ACTIVITY" ] || { echo "Нет MainActivity.kt — это не проект tauri android init"; exit 1; }
 if ! grep -q 'WindowInsetsCompat' "$ACTIVITY"; then
@@ -25,9 +31,12 @@ if ! grep -q 'WindowInsetsCompat' "$ACTIVITY"; then
     cat <<'KT'
 
 import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
@@ -43,6 +52,23 @@ class MainActivity : TauriActivity() {
         .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
         .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
         .build()
+    }
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.addJavascriptInterface(Bars(), "DoskaBars")
+  }
+
+  /** Тёмные или светлые значки строки состояния и полосы навигации. Система знает только свою тему, а у «Доски» она своя:
+   *  на зелёной доске тёмных часов не видно. Зовёт страница (app/src/fit.ts). */
+  inner class Bars {
+    @JavascriptInterface
+    fun set(darkOnTop: Boolean, darkBelow: Boolean) = runOnUiThread {
+      WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = darkOnTop
+        isAppearanceLightNavigationBars = darkBelow
+      }
     }
   }
 }

@@ -88,7 +88,7 @@ const real = {
   /** session — строка, которую сейчас пишут: все её сохранения возвращаются одним «Вернуть». */
   lineAdd: (line: NewLine, session: string | null) => call<Done>('line_add', { line, session }),
   lineChange: (id: string, patch: Patch, session: string | null) => call<Done>('line_change', { id, patch, session }),
-  lineMark: (id: string, mark: Mark | null) => call<Done>('line_mark', { id, mark }),
+  lineMark: (id: string, mark: Mark | null, session: string | null) => call<Done>('line_mark', { id, mark, session }),
   lineStar: (id: string, on: boolean, session: string | null) => call<Done>('line_star', { id, on, session }),
   lineSend: (ids: string[], day: Day | null, spot: Spot, session: string | null) => call<Done>('line_send', { ids, day, spot, session }),
   lineRemove: (id: string) => call<Done>('line_remove', { id }),
