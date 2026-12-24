@@ -33,11 +33,11 @@ const Chalk = () => (
 );
 
 /** Понятое из строки: нажали — слова остаются текстом, а подсказанный цвет не меняется. */
-function Got({ got }: { got: Read }) {
+function Got({ got, bare }: { got: Read; bare: boolean }) {
   const desk = useDeskContext();
   return (
     <div className="got" role="group" aria-label="Понято из строки">
-      <span className="small">Понято:</span>
+      <span className="small">{bare ? 'А что сделать?' : 'Понято:'}</span>
       {got.parts.map((p) => {
         const why = p.why && `по слову «${p.why}»`;
         const undo = why ? 'не менять цвет' : 'оставить текстом';
@@ -102,7 +102,7 @@ export function Tray() {
 
   return (
     <div className={`tray${line ? ' busy' : ''}`} onMouseDown={keepFocus}>
-      {line && !!edit?.got?.parts.length && <Got got={edit.got} />}
+      {line && !!edit?.got?.parts.length && <Got got={edit.got} bare={edit.bare} />}
       {line && pane === 'time' && (
         <div className="times" role="group" aria-label="Время" ref={times}>
           {TIMES.map((t) => (

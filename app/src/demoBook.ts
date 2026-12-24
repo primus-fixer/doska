@@ -308,10 +308,11 @@ export const demoBook = {
       const it = get(line ?? w.id);
       if (r.top && it.day) it.top = free(it.day);
       const day = it.day;
-      if (!r.repeat && day === page) return;
+      const full = r.top && !!day && !it.top;
+      if (!r.repeat && day === page) return { full };
       const since = r.repeat && day !== page && `с ${dayMonth(day!, today())}`;
       const said = [r.repeat ? ruleText(r.repeat) : whenText(day, today()), it.time && short(it.time), since, ink !== w.how.pen && (ink === 'work' ? 'рабочее' : 'личное')].filter(Boolean).join(', ');
-      return { line, went: { day, said } };
+      return { line, full, went: { day, said } };
     }),
   lineRepeat: (id: string, rule: Rule | null, session: string | null) => act(session, () => ({ line: repeat(id, rule) })),
   lineMark: (id: string, mark: Mark | null, session: string | null) => act(session, () => void (get(id).state = mark)),

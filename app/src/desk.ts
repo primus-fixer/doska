@@ -15,8 +15,8 @@ export type Toast = { text: string; undo?: number | null; open?: () => void; nex
 export type Over = { day: Day | null; min?: number; index?: number; before?: string | null; end?: boolean };
 export type Drag = { line: Line; w: number; over: Over | null };
 /** Строка, которую пишут. `draft` — она новая и ещё не записана; `hold` — строки над ней: пока пишут, она не прыгает;
- * `got` — что из неё понятно. */
-export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[]; got: Read | null };
+ * `got` — что из неё понятно, `bare` — остановились, а кроме даты и времени ничего нет. */
+export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[]; got: Read | null; bare: boolean };
 export type Turn = -1 | 0 | 1;
 
 type Session = {
@@ -164,9 +164,10 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     try {
       const got = await api.lineRead(s.id, text, s.draft.day, { ...s.how, typing });
       if (session.current !== s || turn !== s.turn) return;
-      const was = s.got?.read;
       s.got = { text, read: got };
-      if (JSON.stringify(got.parts) !== JSON.stringify(was?.parts ?? [])) setEdit((e) => (e?.id === s.id ? { ...e, got } : e));
+      const bare = !typing && !got.text && got.parts.length > 0;
+      const same = (e: Edit) => e.bare === bare && JSON.stringify(e.got?.parts ?? []) === JSON.stringify(got.parts);
+      setEdit((e) => (e?.id === s.id && !same(e) ? { ...e, got, bare } : e));
     } catch {
       /* «Доска» заблокирована — об этом скажет сохранение */
     }
@@ -216,14 +217,15 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
         store('doska.dated', '1');
         setFresh(false);
       }
-      if (done.full) say('Главных дел на день — не больше трёх');
+      const full = done.full ? 'Главных дел на день — не больше трёх' : '';
       const { went } = done;
       if (s.draft.repeat && !done.line)
         sayOne(went ? `Перенесено: ${went.said}` : 'Изменено только это', done.undo, async (key) => {
           if (s.patch) await api.lineChange(s.id, s.patch, true, key);
           return write(true, key);
         });
-      else if (went) say({ text: `Записано: ${went.said}`, undo: done.undo, open: went.day !== s.draft.day ? () => (went.day ? desk.openDay(went.day) : desk.go('someday')) : undefined });
+      else if (went) say({ text: [`Записано: ${went.said}`, full].filter(Boolean).join('. '), undo: done.undo, open: went.day !== s.draft.day ? () => (went.day ? desk.openDay(went.day) : desk.go('someday')) : undefined });
+      else if (full) say(full);
     } catch (e) {
       fail(e);
     }
@@ -256,7 +258,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       timers: [],
     };
     const hold = saved ? above(on, line.id) : after ? [...above(on, after), after] : above(on, null);
-    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null });
+    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null, bare: false });
   };
 
   /** Правка готовой строки одним движением. У повтора — только у этого дня, а сообщение предлагает то же у следующих. */
