@@ -7,15 +7,20 @@
 //! узнавать друг друга, облако и резервные копии — открываться. Проверка `strings_are_kept` падает, если их тронуть.
 //!
 //! Страница дня: записи — [`records`], чтение — [`book`], правки и «Вернуть» — [`edit`], место строки — [`order`],
-//! часы и пояса — [`clock`].
+//! часы и пояса — [`clock`], правила повторов — [`repeat`], разбор строки — [`parse`], цвет по словам — [`ink`], даты
+//! словами — [`words`].
 
 use std::path::Path;
 
 pub mod book;
 pub mod clock;
 pub mod edit;
+pub mod ink;
 pub mod order;
+pub mod parse;
 pub mod records;
+pub mod repeat;
+pub mod words;
 
 /// Ошибки ядра — фразами для экрана.
 pub type Res<T> = Result<T, String>;

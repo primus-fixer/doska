@@ -12,11 +12,18 @@
 //! | [`TRACE`] | строка + `/` + страница | дело ушло с этой страницы: остаётся «→ 26 декабря» |
 //! | [`GONE`] | строка | удалено |
 //! | [`TOP`] | страница + `/` + 1–3 | какое дело здесь главное |
+//! | [`REPEAT`] | серия + `/` + день | правило повтора с этого дня: по каким дням, время, длительность, место |
 //! | [`SETTING`] | название | общая настройка |
+//!
+//! **Повтор** — одна серия, а не много дел. У строки каждого дня свой постоянный номер — `серия@день`: отмеченная на двух
+//! устройствах, она не двоится. Поля, которые поменяли «только у этого», лежат в записях с её номером, и только они: всё
+//! остальное день берёт у серии. «Это и следующие» — запись с номером `серия/день`: у каждого дня действует та, что
+//! началась последней. Самые первые текст и заметка серии лежат под её номером без дня.
 //!
 //! Поля, которых эта версия не знает, сохраняются при правке ([`Rest`]): телефон и компьютер обновляются не в один день.
 
-use crate::clock::Hm;
+use crate::clock::{add_days, days_between, Hm};
+use crate::repeat::Rule;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,6 +35,7 @@ pub const NOTE: &str = "note";
 pub const TRACE: &str = "trace";
 pub const GONE: &str = "gone";
 pub const TOP: &str = "top";
+pub const REPEAT: &str = "repeat";
 pub const SETTING: &str = "setting";
 
 /// Поля записи из более новой версии.
@@ -144,6 +152,64 @@ pub struct Top {
     pub rest: Rest,
 }
 
+/// Повтор: по каким дням, в котором часу и на каком месте страницы. Действует с дня, который стоит в номере записи, и до
+/// следующей такой записи этой серии.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Repeat {
+    pub rule: Rule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<Hm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dur: Option<u32>,
+    /// На сколько дней после первого длится событие.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long: Option<u16>,
+    #[serde(default)]
+    pub order: String,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+impl Repeat {
+    /// Повтор с временем и местом обычной строки.
+    pub fn of(rule: Rule, p: &Place) -> Repeat {
+        let long = match (p.day, p.until) {
+            (Some(a), Some(b)) if b > a => u16::try_from(days_between(a, b)).ok(),
+            _ => None,
+        };
+        Repeat { rule, time: p.time, zone: p.zone.clone(), dur: p.dur, long, order: p.order.clone(), rest: Rest::new() }
+    }
+
+    /// Где стоит строка этого повтора за день `day`.
+    pub fn place(&self, day: Date) -> Place {
+        let until = self.long.map(|n| add_days(day, n as i32));
+        Place { day: Some(day), until, time: self.time, zone: self.zone.clone(), dur: self.dur, order: self.order.clone(), rest: Rest::new() }
+    }
+}
+
+/// Номер строки повтора за день.
+pub fn day_id(series: &str, day: Date) -> String {
+    format!("{series}@{day}")
+}
+
+/// Серия и день строки повтора; у обычной строки — `None`.
+pub fn split_day(id: &str) -> Option<(&str, Date)> {
+    let (series, day) = id.split_once('@')?;
+    Some((series, day.parse().ok()?))
+}
+
+/// Номер записи серии, которая действует с этого дня.
+pub fn since_id(series: &str, day: Date) -> String {
+    format!("{series}/{day}")
+}
+
+pub fn split_since(id: &str) -> Option<(&str, Date)> {
+    let (series, day) = id.split_once('/')?;
+    Some((series, day.parse().ok()?))
+}
+
 /// Сколько дел на день можно сделать главными.
 pub const TOPS: u8 = 3;
 
@@ -176,6 +242,22 @@ mod tests {
         assert_eq!(serde_json::to_value(serde_json::from_value::<Trace>(trace.clone()).unwrap()).unwrap(), trace);
         let day: Date = "2026-12-24".parse().unwrap();
         assert_eq!((top_id(day, 2), trace_id("7f3a", day)), ("2026-12-24/2".into(), "7f3a/2026-12-24".into()));
+        let repeat = json!({"rule": {"every": "week", "days": [2]}, "time": "09:00", "dur": 30, "order": "a3"});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Repeat>(repeat.clone()).unwrap()).unwrap(), repeat);
+        assert_eq!((day_id("7f3a", day), since_id("7f3a", day)), ("7f3a@2026-12-24".into(), "7f3a/2026-12-24".into()));
+        assert_eq!((split_day("7f3a@2026-12-24"), split_since("7f3a/2026-12-24")), (Some(("7f3a", day)), Some(("7f3a", day))));
+        assert_eq!((split_day("7f3a"), split_day("7f3a@завтра")), (None, None));
+    }
+
+    /// Событие на три дня и повтор из него: длительность в днях — у серии, даты — у каждого дня свои.
+    #[test]
+    fn a_long_event_repeats_with_its_length() {
+        let day = |s: &str| s.parse::<Date>().unwrap();
+        let place = Place { day: Some(day("2026-12-28")), until: Some(day("2026-12-30")), order: "a1".into(), ..Default::default() };
+        let r = Repeat::of(Rule::Days { n: 28 }, &place);
+        assert_eq!(r.long, Some(2));
+        assert_eq!(r.place(day("2027-01-25")).until, Some(day("2027-01-27")));
+        assert_eq!(r.place(day("2026-12-28")), place);
     }
 
     #[test]

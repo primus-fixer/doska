@@ -1,18 +1,20 @@
 //! Чтение: страница дня, «Когда-нибудь», недоделанное, сводка по дням.
 //!
 //! Страница собирается из записей каждый раз: дни ищутся по указателям базы ([`INDEXES`]), которые SQLite ведёт сам, — в
-//! том числе для записей, пришедших с другого устройства.
+//! том числе для записей, пришедших с другого устройства. Повторы в базе не размножены: дни каждой серии считаются здесь.
 
 use crate::clock::{add_days, Clock, Hm};
 use crate::records::*;
+use crate::repeat::Rule;
 use crate::{text, Res};
 use jiff::civil::Date;
 use kit_core::calendar;
 use kit_core::store::Store;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde_json::Value;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Указатели по дням: у мест, отметок и следов — `day`, у событий на несколько дней — ещё `until`.
 pub(crate) const INDEXES: &str = "
@@ -46,8 +48,18 @@ pub struct Line {
     pub moved: Option<Moved>,
     pub note: String,
     pub tags: Vec<String>,
+    /// К какому повтору относится строка.
+    pub repeat: Option<Every>,
     #[serde(skip)]
     pub order: String,
+}
+
+/// Повтор строки: правило, оно же словами, и день, за который эта строка, — её могли перенести на другой.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Every {
+    pub rule: Rule,
+    pub label: String,
+    pub day: Date,
 }
 
 /// Время по часам пояса, за которым закреплено дело.
@@ -113,21 +125,68 @@ pub fn day_kind(day: Date) -> (bool, bool) {
     }
 }
 
+/// Правка, которая ещё не записана: чтение видит её поверх базы.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Step {
+    pub kind: String,
+    pub id: String,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+}
+
+/// Серия повторов: правила по порядку дней, с которых они действуют.
+#[derive(Clone, Debug)]
+pub(crate) struct Series {
+    pub id: String,
+    pub rules: Vec<(Date, Repeat)>,
+    /// С этого дня серия удалена.
+    stop: Option<Date>,
+}
+
+impl Series {
+    /// Правило этого дня; до первого — первое.
+    pub fn at(&self, day: Date) -> &(Date, Repeat) {
+        self.rules.iter().rev().find(|(from, _)| *from <= day).unwrap_or(&self.rules[0])
+    }
+
+    /// Первый день серии.
+    pub fn start(&self) -> Date {
+        self.rules[0].0
+    }
+}
+
+/// Строка, у которой прочитано место, но ещё не текст и отметка.
+struct Row {
+    id: String,
+    place: Place,
+    repeat: Option<Every>,
+}
+
 /// Записи и часы: всё, что нужно, чтобы показать страницу.
 #[derive(Clone, Copy)]
 pub struct Book<'a> {
-    pub st: &'a Store,
+    st: &'a Store,
     pub clock: &'a Clock,
+    steps: &'a [Step],
 }
 
 impl<'a> Book<'a> {
     pub fn new(st: &'a Store, clock: &'a Clock) -> Book<'a> {
-        Book { st, clock }
+        Book { st, clock, steps: &[] }
+    }
+
+    /// То же, но видны и правки, которые ещё не записаны.
+    pub(crate) fn over(st: &'a Store, clock: &'a Clock, steps: &'a [Step]) -> Book<'a> {
+        Book { st, clock, steps }
     }
 
     pub(crate) fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Res<Option<T>> {
+        let v = match self.steps.iter().find(|s| s.kind == kind && s.id == id) {
+            Some(s) => s.after.clone(),
+            None => self.st.get::<Value>(kind, id).map_err(text)?,
+        };
         // Запись, которую эта версия не понимает, — как будто её нет.
-        Ok(self.st.get::<serde_json::Value>(kind, id).map_err(text)?.and_then(|v| serde_json::from_value(v).ok()))
+        Ok(v.and_then(|v| serde_json::from_value(v).ok()))
     }
 
     fn rows<T: DeserializeOwned>(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Res<Vec<(String, T)>> {
@@ -143,6 +202,20 @@ impl<'a> Book<'a> {
         Ok(out)
     }
 
+    /// Записи вида `kind` с номерами от `from` до `to` (без него), по порядку.
+    pub(crate) fn range(&self, kind: &str, from: &str, to: &str) -> Res<Vec<(String, Value)>> {
+        let mut out: Vec<(String, Value)> = self.rows("SELECT id, body FROM items WHERE kind = ?1 AND id >= ?2 AND id < ?3 AND deleted = 0 ORDER BY id", &[&kind, &from, &to])?;
+        let mut mine = self.steps.iter().filter(|s| s.kind == kind && (from..to).contains(&s.id.as_str())).peekable();
+        if mine.peek().is_some() {
+            for s in mine {
+                out.retain(|(id, _)| *id != s.id);
+                out.extend(s.after.clone().map(|v| (s.id.clone(), v)));
+            }
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        Ok(out)
+    }
+
     /// Где строка стоит здесь: дело с поясом — по местным часам.
     pub(crate) fn here(&self, p: &Place) -> (Option<Date>, Option<Hm>) {
         match (p.day, p.time, &p.zone) {
@@ -154,52 +227,208 @@ impl<'a> Book<'a> {
         }
     }
 
-    /// Места строк с `from` по `to`, в том числе событий, которые начались раньше.
-    fn places(&self, from: Date, to: Date) -> Res<Vec<(String, Place)>> {
+    /* ---------- Повторы ---------- */
+
+    fn group(&self, rules: Vec<(String, Value)>) -> Res<Vec<Series>> {
+        let mut out: Vec<Series> = Vec::new();
+        for (id, v) in rules {
+            let (Some((series, from)), Ok(rule)) = (split_since(&id), serde_json::from_value(v)) else { continue };
+            match out.last_mut() {
+                Some(s) if s.id == series => s.rules.push((from, rule)),
+                _ => {
+                    // Удалили «это и следующие» дважды, с разных дней, — действует самый ранний.
+                    let gone = self.range(GONE, &format!("{series}/"), &format!("{series}0"))?;
+                    let stop = gone.first().and_then(|(id, _)| split_since(id)).map(|(_, day)| day);
+                    out.push(Series { id: series.into(), rules: vec![(from, rule)], stop });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn all_series(&self) -> Res<Vec<Series>> {
+        self.group(self.range(REPEAT, "", "~")?)
+    }
+
+    pub(crate) fn series(&self, id: &str) -> Res<Option<Series>> {
+        Ok(self.group(self.range(REPEAT, &format!("{id}/"), &format!("{id}0"))?)?.pop())
+    }
+
+    /// Дни с `from` по `to`, в которые стоит серия.
+    fn days_of(&self, s: &Series, from: Date, to: Date) -> Res<BTreeSet<Date>> {
+        let (a, b) = (day_id(&s.id, from), day_id(&s.id, add_days(to, 1)));
+        let dates = |kind: &str| -> Res<BTreeSet<Date>> { Ok(self.range(kind, &a, &b)?.iter().filter_map(|(id, _)| Some(split_day(id)?.1)).collect()) };
+        let mut out = BTreeSet::new();
+        for (i, (start, r)) in s.rules.iter().enumerate() {
+            let end = s.rules.get(i + 1).map(|(next, _)| add_days(*next, -1));
+            let days = from.max(*start)..=end.map_or(to, |e| e.min(to));
+            if let Rule::After { n } = r.rule {
+                out.extend(Some(self.pending(&s.id, *start, end, n)?).filter(|d| days.contains(d)));
+                continue;
+            }
+            let mut day = *days.start();
+            while day <= *days.end() {
+                if r.rule.hits(*start, day) {
+                    out.insert(day);
+                }
+                day = add_days(day, 1);
+            }
+        }
+        if let Some(stop) = s.stop {
+            out.retain(|d| *d < stop);
+        }
+        // Отмеченное остаётся на своей странице, даже если серию потом поменяли или удалили.
+        out.extend(dates(MARK)?.into_iter().filter(|d| s.stop != Some(*d)));
+        let gone = dates(GONE)?;
+        out.retain(|d| !gone.contains(d));
+        Ok(out)
+    }
+
+    /// День, на котором сейчас стоит повтор «через `n` дней после выполнения»: считается от местного дня последней отметки.
+    /// Удалённый день («только это») пропускается — считаем от него самого.
+    fn pending(&self, series: &str, start: Date, end: Option<Date>, n: u16) -> Res<Date> {
+        let (a, b) = (day_id(series, start), end.map_or_else(|| format!("{series}A"), |e| day_id(series, add_days(e, 1))));
+        let done = self.range(MARK, &a, &b)?.pop().and_then(|(id, v)| Some((split_day(&id)?.1, serde_json::from_value::<Mark>(v).ok()?.day)));
+        let gone = self.range(GONE, &a, &b)?.pop().and_then(|(id, _)| split_day(&id).map(|(_, day)| (day, day)));
+        // Последний из них — по дню самой строки; следующая всегда позже.
+        Ok(done.max(gone).map_or(start, |(day, from)| add_days(from, n as i32).max(add_days(day, 1))))
+    }
+
+    /// Запись, которая действует для этого дня серии: с самым поздним днём, а до первой такой — общая.
+    pub(crate) fn version(&self, kind: &str, series: &str, day: Date) -> Res<Option<Value>> {
+        match self.range(kind, &format!("{series}/"), &since_id(series, add_days(day, 1)))?.pop() {
+            Some((_, v)) => Ok(Some(v)),
+            None => self.get(kind, series),
+        }
+    }
+
+    /// Строка серии за день; `own` — что у этого дня своё.
+    fn row_of(&self, s: &Series, day: Date, own: Option<Value>) -> Row {
+        let (_, r) = s.at(day);
+        let place = r.place(day);
+        let place = serde_json::to_value(&place).ok().and_then(|v| merged(v, own)).unwrap_or(place);
+        let repeat = (r.rule != Rule::Once).then(|| Every { label: r.rule.label(), rule: r.rule.clone(), day });
+        Row { id: day_id(&s.id, day), place, repeat }
+    }
+
+    /// Строка по номеру: где бы она ни стояла.
+    fn row(&self, id: &str) -> Res<Option<Row>> {
+        let Some((series, day)) = split_day(id) else {
+            // Дело, которое стало повтором, стоит только по его правилу.
+            let place = if self.series(id)?.is_some() { None } else { self.get(PLACE, id)? };
+            return Ok(place.map(|place| Row { id: id.into(), place, repeat: None }));
+        };
+        match self.series(series)? {
+            Some(s) if self.days_of(&s, day, day)?.contains(&day) => Ok(Some(self.row_of(&s, day, self.get(PLACE, id)?))),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn place(&self, id: &str) -> Res<Option<Place>> {
+        Ok(self.row(id)?.map(|r| r.place))
+    }
+
+    pub(crate) fn item(&self, id: &str) -> Res<Option<Item>> {
+        match split_day(id) {
+            None => self.get(ITEM, id),
+            Some((series, day)) => match self.version(ITEM, series, day)? {
+                Some(v) => Ok(merged(v, self.get(ITEM, id)?)),
+                None => Ok(None),
+            },
+        }
+    }
+
+    fn note(&self, id: &str) -> Res<String> {
+        let mut note: Option<Note> = self.get(NOTE, id)?;
+        if let (None, Some((series, day))) = (&note, split_day(id)) {
+            note = self.version(NOTE, series, day)?.and_then(|v| serde_json::from_value(v).ok());
+        }
+        Ok(note.map(|n| n.text).unwrap_or_default())
+    }
+
+    /* ---------- Страницы ---------- */
+
+    /// Строки по записям о местах: обычные — как есть, дни повторов, у которых день свой, — если серия в этот день ещё стоит.
+    fn known(&self, found: Vec<(String, Value)>, series: &[Series]) -> Res<Vec<Row>> {
+        let mut out = Vec::new();
+        for (id, v) in found {
+            match split_day(&id) {
+                None if series.iter().any(|s| s.id == id) => {}
+                None => out.extend(serde_json::from_value(v).ok().map(|place| Row { id, place, repeat: None })),
+                Some((s, day)) if v.get("day").is_some() => {
+                    if let Some(s) = series.iter().find(|x| x.id == s) {
+                        if self.days_of(s, day, day)?.contains(&day) {
+                            out.push(self.row_of(s, day, Some(v)));
+                        }
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Строки с `from` по `to`, в том числе события, которые начались раньше.
+    fn between(&self, from: Date, to: Date) -> Res<Vec<Row>> {
+        let series = self.all_series()?;
         // На день шире: дело с поясом здесь может стоять на соседней странице.
-        let (a, b) = (add_days(from, -1).to_string(), add_days(to, 1).to_string());
-        let mut out: Vec<(String, Place)> =
-            self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') BETWEEN ?1 AND ?2", &[&a, &b])?;
-        let seen: HashSet<String> = out.iter().map(|(id, _)| id.clone()).collect();
-        let long: Vec<(String, Place)> = self.rows(LONG, &[&from.to_string()])?;
-        out.extend(long.into_iter().filter(|(id, _)| !seen.contains(id)));
+        let (a, b) = (add_days(from, -1), add_days(to, 1));
+        let mut found: Vec<(String, Value)> =
+            self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') BETWEEN ?1 AND ?2", &[&a.to_string(), &b.to_string()])?;
+        let seen: HashSet<String> = found.iter().map(|(id, _)| id.clone()).collect();
+        let long: Vec<(String, Value)> = self.rows(LONG, &[&from.to_string()])?;
+        found.extend(long.into_iter().filter(|(id, _)| !seen.contains(id)));
+        let mut out = self.known(found, &series)?;
+        for s in &series {
+            let long = s.rules.iter().filter_map(|(_, r)| r.long).max().unwrap_or(0);
+            for day in self.days_of(s, add_days(a, -(long as i32)), b)? {
+                let own: Option<Value> = self.get(PLACE, &day_id(&s.id, day))?;
+                // Перенесённый на другой день уже найден по своему дню.
+                if own.as_ref().is_none_or(|v| v.get("day").is_none()) {
+                    out.push(self.row_of(s, day, own));
+                }
+            }
+        }
         Ok(out)
     }
 
     /// Строка по записям; `None` — удалена или без текста.
-    fn build(&self, id: &str, p: &Place) -> Res<Option<Line>> {
-        if self.get::<Gone>(GONE, id)?.is_some() {
+    fn build(&self, row: Row) -> Res<Option<Line>> {
+        let Row { id, place: p, repeat } = row;
+        if self.get::<Gone>(GONE, &id)?.is_some() {
             return Ok(None);
         }
-        let Some(item) = self.get::<Item>(ITEM, id)? else { return Ok(None) };
-        let (day, time) = self.here(p);
+        let Some(item) = self.item(&id)? else { return Ok(None) };
+        let (day, time) = self.here(&p);
         let zoned = match (p.time, &p.zone) {
             (Some(time), Some(zone)) => Some(InZone { day: p.day, time, zone: zone.clone() }),
             _ => None,
         };
         Ok(Some(Line {
-            id: id.to_string(),
             day,
-            until: p.until.filter(|u| p.day.is_some_and(|d| *u > d)),
+            // Несколько дней длится только событие: вид и срок могли поменять на разных устройствах.
+            until: p.until.filter(|u| item.kind == Kind::Event && p.day.is_some_and(|d| *u > d)),
             kind: item.kind,
             ink: item.ink,
             text: item.text,
             time,
             dur: p.dur,
             zoned,
-            state: self.get::<Mark>(MARK, id)?.map(|m| m.state),
+            state: self.get::<Mark>(MARK, &id)?.map(|m| m.state).filter(|_| item.kind == Kind::Task),
             top: 0,
             moved: None,
-            note: self.get::<Note>(NOTE, id)?.map(|n| n.text).unwrap_or_default(),
+            note: self.note(&id)?,
             tags: item.tags,
-            order: p.order.clone(),
+            repeat,
+            order: p.order,
+            id,
         }))
     }
 
     /// Строка по номеру: где бы она ни стояла.
     pub fn line(&self, id: &str) -> Res<Option<Line>> {
-        let Some(p) = self.get::<Place>(PLACE, id)? else { return Ok(None) };
-        let Some(mut line) = self.build(id, &p)? else { return Ok(None) };
+        let Some(row) = self.row(id)? else { return Ok(None) };
+        let Some(mut line) = self.build(row)? else { return Ok(None) };
         if let Some(day) = line.day {
             line.top = self.slot_of(day, id)?.unwrap_or(0);
         }
@@ -218,16 +447,18 @@ impl<'a> Book<'a> {
 
     /// Страница дня; `None` — «Когда-нибудь».
     pub fn page(&self, day: Option<Date>) -> Res<Page> {
-        let places = match day {
-            Some(d) => self.places(d, d)?,
-            None => self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') IS NULL", &[])?,
+        let rows = match day {
+            Some(d) => self.between(d, d)?,
+            None => {
+                let found = self.rows("SELECT id, body FROM items WHERE deleted = 0 AND kind = 'place' AND json_extract(body, '$.day') IS NULL", &[])?;
+                self.known(found, &self.all_series()?)?
+            }
         };
+        let covers = |at: Option<Date>, until: Option<Date>| at == day || matches!((at, until, day), (Some(a), Some(u), Some(d)) if a <= d && d <= u);
         let mut lines = Vec::new();
-        for (id, p) in &places {
-            let (at, _) = self.here(p);
-            let covers = at == day || matches!((at, p.until, day), (Some(a), Some(u), Some(d)) if a <= d && d <= u);
-            if covers {
-                lines.extend(self.build(id, p)?);
+        for row in rows {
+            if covers(self.here(&row.place).0, row.place.until) {
+                lines.extend(self.build(row)?.filter(|l| covers(l.day, l.until)));
             }
         }
         let (mut off, mut short) = (false, false);
@@ -259,7 +490,7 @@ impl<'a> Book<'a> {
                 continue;
             }
             let moved = Some(Moved { to: line.day });
-            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), order: t.order, ..line });
+            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), repeat: None, order: t.order, ..line });
         }
         Ok(out)
     }
@@ -277,21 +508,45 @@ impl<'a> Book<'a> {
         let today = self.clock.today();
         let from = self.settled()?;
         let a = from.map_or_else(String::new, |d| add_days(d, -1).to_string());
-        let rows: Vec<(String, Place)> = self.rows(
+        let found = self.rows(
             "SELECT p.id, p.body FROM items p WHERE p.deleted = 0 AND p.kind = 'place' AND json_extract(p.body, '$.day') BETWEEN ?1 AND ?2
                AND NOT EXISTS(SELECT 1 FROM items m WHERE m.kind = 'mark' AND m.id = p.id AND m.deleted = 0)
                AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = p.id AND g.deleted = 0)",
             &[&a, &today.to_string()],
         )?;
+        let series = self.all_series()?;
+        let past = |row: &Row| self.here(&row.place).0.is_some_and(|d| d < today && from.is_none_or(|f| d >= f)) && row.place.until.is_none();
         let mut out = Vec::new();
-        for (id, p) in &rows {
-            let Some(day) = self.here(p).0 else { continue };
-            if day < today && from.is_none_or(|f| day >= f) && p.until.is_none() {
-                out.extend(self.build(id, p)?.filter(|l| l.kind == Kind::Task));
+        for row in self.known(found, &series)?.into_iter().filter(|r| r.repeat.is_none() && split_day(&r.id).is_none() && past(r)) {
+            out.extend(self.build(row)?.filter(|l| l.kind == Kind::Task));
+        }
+        for s in &series {
+            if let Some(row) = self.last_of(s, from, today)?.filter(past) {
+                out.extend(self.build(row)?.filter(|l| l.kind == Kind::Task && l.state.is_none()));
             }
         }
         out.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| by_order(a, b)));
         Ok(out)
+    }
+
+    /// Последняя строка серии на прошлых страницах: более ранние она заменила. Серия стоит и сегодня — значит, `None`: на
+    /// вчерашней странице повтор остаётся неотмеченным.
+    fn last_of(&self, s: &Series, from: Option<Date>, today: Date) -> Res<Option<Row>> {
+        let own = self.range(PLACE, &day_id(&s.id, s.start()), &format!("{}A", s.id))?;
+        let own = |day: Date| own.iter().find(|(id, _)| split_day(id).is_some_and(|(_, d)| d == day)).map(|(_, v)| v.clone());
+        // Раз в год — самый редкий повтор; завтрашний мог стоять вчера, если его перенесли раньше.
+        for (a, b) in [(-40, 40), (-400, -41)] {
+            let (a, b) = (add_days(today, a).max(from.map_or(s.start(), |f| add_days(f, -40))), add_days(today, b));
+            let rows: Vec<Row> = self.days_of(s, a, b)?.into_iter().map(|day| self.row_of(s, day, own(day))).collect();
+            let page = |r: &Row| self.here(&r.place).0;
+            if rows.iter().any(|r| page(r) == Some(today)) {
+                return Ok(None);
+            }
+            if let Some(r) = rows.into_iter().rev().find(|r| page(r).is_some_and(|d| d < today)) {
+                return Ok(Some(r));
+            }
+        }
+        Ok(None)
     }
 
     /// Недоделанное до этого дня уже разобрано: больше о нём не спрашиваем.
@@ -302,8 +557,8 @@ impl<'a> Book<'a> {
     /// Что стоит по дням с `from` по `to` — для календаря и недели. Заметки и следы не считаются.
     pub fn days(&self, from: Date, to: Date) -> Res<Vec<DaySum>> {
         let mut lines = Vec::new();
-        for (id, p) in &self.places(from, to)? {
-            lines.extend(self.build(id, p)?.filter(|l| l.kind != Kind::Note));
+        for row in self.between(from, to)? {
+            lines.extend(self.build(row)?.filter(|l| l.kind != Kind::Note));
         }
         lines.sort_by(by_order);
         let mut out = Vec::new();
@@ -321,7 +576,8 @@ impl<'a> Book<'a> {
     /// Сколько строк и сколько страниц с ними — для сведений о резервной копии.
     pub fn count(st: &Store) -> Res<(u64, u64)> {
         let one = |sql: &str| st.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64).map_err(text);
-        let lines = one("SELECT count(*) FROM items i WHERE i.kind = 'item' AND i.deleted = 0 AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = i.id AND g.deleted = 0)")?;
+        // Повтор — одна строка: записи его дней и поздних версий не считаются.
+        let lines = one("SELECT count(*) FROM items i WHERE i.kind = 'item' AND i.deleted = 0 AND i.id NOT GLOB '*[@/]*' AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = i.id AND g.deleted = 0)")?;
         let days = one("SELECT count(DISTINCT json_extract(body, '$.day')) FROM items WHERE deleted = 0 AND kind = 'place'")?;
         Ok((lines, days))
     }
@@ -338,9 +594,20 @@ impl<'a> Book<'a> {
         for (id, g) in rows {
             let Ok(at) = g.at.parse::<jiff::ZonedDateTime>() else { continue };
             let days = (self.clock.now.as_second() - at.timestamp().as_second()) / 86_400;
-            let Some(item) = self.get::<Item>(ITEM, &id)?.filter(|_| days < KEEP_DELETED) else { continue };
-            let day = self.get::<Place>(PLACE, &id)?.and_then(|p| self.here(&p).0);
-            out.push(Deleted { id, text: item.text, ink: item.ink, day, at: at.timestamp().as_second() });
+            if days >= KEEP_DELETED {
+                continue;
+            }
+            // Один день повтора, «это и следующие» с какого-то дня — или обычная строка.
+            let one = split_day(&id);
+            let (item, day, repeat) = match one.or_else(|| split_since(&id)) {
+                None => (self.get(ITEM, &id)?, self.get::<Place>(PLACE, &id)?.and_then(|p| self.here(&p).0), None),
+                Some((series, day)) => match self.series(series)? {
+                    Some(s) => (self.item(&day_id(series, day))?, Some(day), one.is_none().then(|| s.at(day).1.rule.label())),
+                    None => (None, None, None),
+                },
+            };
+            let Some(item) = item else { continue };
+            out.push(Deleted { id, text: item.text, ink: item.ink, day, repeat, at: at.timestamp().as_second() });
         }
         out.sort_by_key(|d| -d.at);
         Ok(out)
@@ -356,8 +623,37 @@ pub struct Deleted {
     pub text: String,
     pub ink: Ink,
     pub day: Option<Date>,
+    /// Удалили повтор, начиная с этого дня: его правило словами.
+    pub repeat: Option<String>,
     /// Когда удалили: секунды Unix.
     pub at: i64,
+}
+
+/// Общая запись серии, поверх которой — то, что у этого дня своё; `null` — у него этого нет.
+fn merged<T: DeserializeOwned>(mut base: Value, own: Option<Value>) -> Option<T> {
+    if let (Value::Object(b), Some(Value::Object(own))) = (&mut base, own) {
+        for (k, v) in own {
+            if v.is_null() {
+                b.remove(&k);
+            } else {
+                b.insert(k, v);
+            }
+        }
+    }
+    serde_json::from_value(base).ok()
+}
+
+/// Чем строка этого дня отличается от общей: только это у него и записывается. `None` — ничем.
+pub(crate) fn own(base: &Value, now: &Value) -> Option<Value> {
+    let (Value::Object(base), Value::Object(now)) = (base, now) else { return Some(now.clone()) };
+    let mut out = serde_json::Map::new();
+    for (k, v) in now.iter().filter(|(k, v)| base.get(*k) != Some(v)) {
+        out.insert(k.clone(), v.clone());
+    }
+    for k in base.keys().filter(|k| !now.contains_key(*k)) {
+        out.insert(k.clone(), Value::Null);
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 /// По месту на странице; одинаковые места (их выбрали на двух устройствах) — по номеру строки.

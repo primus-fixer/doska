@@ -1,84 +1,13 @@
 //! Страница дня целиком: записи в настоящей базе, два устройства, часы в разных городах. Номера «случай N» — из таблицы
 //! «Трудные случаи» в docs/plan.md.
 
-use doska_core::book::{Book, Line, Page, LONG};
-use doska_core::clock::{Clock, Hm};
+use doska_core::book::{Book, LONG};
+use doska_core::clock::Clock;
 use doska_core::edit::{Change, Desk, History, NewLine, Patch, Spot};
 use doska_core::records::{Ink, Kind, State};
-use doska_core::Store;
-use jiff::civil::Date;
-use std::path::PathBuf;
 
-const NOON: &str = "2026-12-24T12:40[Europe/Moscow]";
-
-struct Tmp(PathBuf);
-
-impl Tmp {
-    fn new() -> Tmp {
-        let d = std::env::temp_dir().join(format!("doska-day-{}", doska_core::new_id().unwrap()));
-        std::fs::create_dir_all(&d).unwrap();
-        Tmp(d)
-    }
-
-    fn store(&self, device: &str) -> Store {
-        doska_core::open(&self.0.join(format!("{device}.db")), &[9u8; 32], device).unwrap()
-    }
-}
-
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn d(s: &str) -> Date {
-    s.parse().unwrap()
-}
-
-fn hm(s: &str) -> Hm {
-    Hm::parse(s).unwrap()
-}
-
-/// Номер строки для проверок: 1 → «0000000000000001».
-fn id(n: u32) -> String {
-    format!("{n:016x}")
-}
-
-fn line(n: u32, day: &str, text: &str) -> NewLine {
-    NewLine { id: id(n), day: Some(d(day)), text: text.into(), ..NewLine::default() }
-}
-
-fn at(n: u32, day: &str, time: &str, text: &str) -> NewLine {
-    NewLine { time: Some(hm(time)), ..line(n, day, text) }
-}
-
-fn add(st: &mut Store, c: &Clock, new: NewLine) -> Change {
-    Desk::new(st, c).add(new).unwrap()
-}
-
-fn page(st: &Store, c: &Clock, day: &str) -> Page {
-    Book::new(st, c).page(Some(d(day))).unwrap()
-}
-
-fn words(p: &Page) -> Vec<&str> {
-    p.lines().map(|l| l.text.as_str()).collect()
-}
-
-fn find(p: &Page, n: u32) -> &Line {
-    p.lines().find(|l| l.id == id(n)).unwrap_or_else(|| panic!("строки {n} на странице нет"))
-}
-
-fn send(st: &mut Store, c: &Clock, n: u32, day: Option<&str>) -> Change {
-    Desk::new(st, c).send(&[id(n)], day.map(d), &Spot::Keep).unwrap()
-}
-
-/// Обмен в обе стороны.
-fn sync(a: &mut Store, b: &mut Store) {
-    let to_b = a.events_missing(&b.versions().unwrap()).unwrap();
-    let to_a = b.events_missing(&a.versions().unwrap()).unwrap();
-    b.apply_remote(&to_b).unwrap();
-    a.apply_remote(&to_a).unwrap();
-}
+mod common;
+use common::*;
 
 #[test]
 fn a_page_keeps_the_order_and_the_clock() {
@@ -121,7 +50,7 @@ fn events_for_several_days_stand_on_every_page() {
     let p = page(&st, &c, "2027-01-13");
     assert_eq!((p.spans[0].day, p.spans[0].until), (Some(d("2027-01-11")), Some(d("2027-01-13"))));
     // Стало делом — на один день.
-    Desk::new(&mut st, &c).change(&id(1), &Patch { kind: Some(Kind::Task), ..Patch::default() }).unwrap();
+    Desk::new(&mut st, &c).change(&id(1), &Patch { kind: Some(Kind::Task), ..Patch::default() }, false).unwrap();
     assert!(words(&page(&st, &c, "2027-01-13")).is_empty());
     assert_eq!(words(&page(&st, &c, "2027-01-11")), ["Командировка"]);
     let days = Book::new(&st, &c).days(d("2027-01-11"), d("2027-01-12")).unwrap();
@@ -170,9 +99,9 @@ fn another_city_moves_only_calls_tied_to_a_zone() {
     // Вернулись домой: всё стоит по-прежнему.
     assert_eq!(find(&page(&st, &home, "2026-12-29"), 2).time, Some(hm("10:00")));
     assert_eq!(find(&page(&st, &home, "2026-12-30"), 3).time, Some(hm("23:00")));
-    assert!(Desk::new(&mut st, &home).change(&id(1), &Patch { zone: Some(Some("Луна/Море".into())), ..Patch::default() }).is_err());
+    assert!(Desk::new(&mut st, &home).change(&id(1), &Patch { zone: Some(Some("Луна/Море".into())), ..Patch::default() }, false).is_err());
     // Время убрали — пояс ни к чему.
-    Desk::new(&mut st, &home).change(&id(2), &Patch { time: Some(None), ..Patch::default() }).unwrap();
+    Desk::new(&mut st, &home).change(&id(2), &Patch { time: Some(None), ..Patch::default() }, false).unwrap();
     assert_eq!(find(&page(&st, &home, "2026-12-29"), 2).zoned, None);
 }
 
@@ -212,7 +141,7 @@ fn edits_on_two_devices_do_not_fight() {
     add(&mut phone, &c, line(1, day, "Отправить акты"));
     add(&mut phone, &c, line(2, day, "Выбрать подарки"));
     sync(&mut phone, &mut desk);
-    Desk::new(&mut phone, &c).change(&id(2), &Patch { text: Some("Выбрать подарки детям".into()), ..Patch::default() }).unwrap();
+    Desk::new(&mut phone, &c).change(&id(2), &Patch { text: Some("Выбрать подарки детям".into()), ..Patch::default() }, false).unwrap();
     Desk::new(&mut desk, &c).mark(&id(2), Some(State::Done)).unwrap();
     Desk::new(&mut desk, &c).send(&[id(2)], Some(d(day)), &Spot::Before(id(1))).unwrap();
     sync(&mut phone, &mut desk);
@@ -250,7 +179,7 @@ fn three_main_lines_at_most() {
     Desk::new(&mut a, &c).star(&free, true).unwrap();
     // Удалили главное — тоже.
     let main = page(&a, &c, day).top[1].id.clone();
-    Desk::new(&mut a, &c).remove(&main).unwrap();
+    Desk::new(&mut a, &c).remove(&main, false).unwrap();
     let next = page(&a, &c, day).rest[0].id.clone();
     Desk::new(&mut a, &c).star(&next, true).unwrap();
     assert_eq!(page(&a, &c, day).top.len(), 3);
@@ -293,7 +222,7 @@ fn moving_leaves_a_trace_on_old_pages() {
     assert_eq!(words(&page(&st, &c, "2026-12-23")), ["Проверить смету", "Заказать пропуск"]);
     send(&mut st, &c, 1, Some("2026-12-24"));
     Desk::new(&mut st, &c).untrace(&id(1), d("2026-12-23")).unwrap();
-    Desk::new(&mut st, &c).remove(&id(2)).unwrap();
+    Desk::new(&mut st, &c).remove(&id(2), false).unwrap();
     assert!(words(&page(&st, &c, "2026-12-23")).is_empty());
 }
 
@@ -308,7 +237,7 @@ fn leftovers_come_from_all_past_pages() {
     add(&mut st, &c, line(5, "2026-12-24", "Сегодняшнее"));
     add(&mut st, &c, line(6, "2026-12-22", "Удалено"));
     Desk::new(&mut st, &c).mark(&id(3), Some(State::Dropped)).unwrap();
-    Desk::new(&mut st, &c).remove(&id(6)).unwrap();
+    Desk::new(&mut st, &c).remove(&id(6), false).unwrap();
     let left = Book::new(&st, &c).leftovers().unwrap();
     assert_eq!(left.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Раньше", "Позже"]);
     // «Все на сегодня»: ложатся вниз страницы в том же порядке, одним действием.
@@ -330,16 +259,16 @@ fn undo_returns_only_what_nobody_touched_since() {
     add(&mut phone, &c, line(1, day, "Каток"));
     sync(&mut phone, &mut desk);
     // Удалили на телефоне, вернули.
-    let gone = Desk::new(&mut phone, &c).remove(&id(1)).unwrap();
+    let gone = Desk::new(&mut phone, &c).remove(&id(1), false).unwrap();
     assert!(words(&page(&phone, &c, day)).is_empty());
     assert_eq!(Book::new(&phone, &c).deleted().unwrap()[0].text, "Каток");
     Desk::new(&mut phone, &c).undo(&gone).unwrap();
     assert_eq!(words(&page(&phone, &c, day)), ["Каток"]);
     // Поправили текст и время; после этого текст поправили на компьютере — отмена вернёт только время.
     let patch = Patch { text: Some("Каток с Костей".into()), time: Some(Some(hm("19:00"))), ..Patch::default() };
-    let edit = Desk::new(&mut phone, &c).change(&id(1), &patch).unwrap();
+    let edit = Desk::new(&mut phone, &c).change(&id(1), &patch, false).unwrap();
     sync(&mut phone, &mut desk);
-    Desk::new(&mut desk, &c).change(&id(1), &Patch { text: Some("Каток с Леной".into()), ..Patch::default() }).unwrap();
+    Desk::new(&mut desk, &c).change(&id(1), &Patch { text: Some("Каток с Леной".into()), ..Patch::default() }, false).unwrap();
     sync(&mut phone, &mut desk);
     let undone = Desk::new(&mut phone, &c).undo(&edit).unwrap();
     let l = find(&page(&phone, &c, day), 1).clone();
@@ -358,7 +287,7 @@ fn history_folds_the_saves_of_one_line() {
     // Строку пишут с остановками: три сохранения — одно действие.
     let new = history.push(add(&mut st, &c, line(2, day, "Отп")), Some("line-2"));
     for t in ["Отправить", "Отправить смету"] {
-        let ch = Desk::new(&mut st, &c).change(&id(2), &Patch { text: Some(t.into()), ..Patch::default() }).unwrap();
+        let ch = Desk::new(&mut st, &c).change(&id(2), &Patch { text: Some(t.into()), ..Patch::default() }, false).unwrap();
         assert_eq!(history.push(ch, Some("line-2")), new);
     }
     assert_eq!(history.push(Change::default(), None), None);
@@ -379,14 +308,14 @@ fn notes_kinds_and_hours() {
     let (mut st, c) = (dir.store("a"), Clock::at(NOON, 0));
     let day = "2026-12-24";
     add(&mut st, &c, NewLine { top: true, dur: Some(30), ..at(1, day, "16:00", "Забрать посылку") });
-    let mut change = |p: Patch| Desk::new(&mut st, &c).change(&id(1), &p).unwrap();
+    let mut change = |p: Patch| Desk::new(&mut st, &c).change(&id(1), &p, false).unwrap();
     change(Patch { note: Some("Пункт выдачи на углу\n".into()), ..Patch::default() });
     change(Patch { ink: Some(Ink::Work), dur: Some(Some(0)), ..Patch::default() });
     let l = find(&page(&st, &c, day), 1).clone();
     assert_eq!((l.top, l.note.as_str(), l.ink, l.dur), (1, "Пункт выдачи на углу", Ink::Work, None));
     // Заметку не отмечают, и главной она не бывает.
     Desk::new(&mut st, &c).mark(&id(1), Some(State::Done)).unwrap();
-    Desk::new(&mut st, &c).change(&id(1), &Patch { kind: Some(Kind::Note), note: Some(" ".into()), ..Patch::default() }).unwrap();
+    Desk::new(&mut st, &c).change(&id(1), &Patch { kind: Some(Kind::Note), note: Some(" ".into()), ..Patch::default() }, false).unwrap();
     let l = find(&page(&st, &c, day), 1).clone();
     assert_eq!((l.top, l.state, l.note.as_str()), (0, None, ""));
     assert!(Desk::new(&mut st, &c).mark(&id(1), Some(State::Done)).is_err());
@@ -395,7 +324,7 @@ fn notes_kinds_and_hours() {
     send(&mut st, &c, 1, Some("2026-12-26"));
     assert_eq!(find(&page(&st, &c, "2026-12-26"), 1).time, Some(hm("16:00")));
     send(&mut st, &c, 1, None);
-    Desk::new(&mut st, &c).change(&id(1), &Patch { time: Some(Some(hm("9:30"))), ..Patch::default() }).unwrap();
+    Desk::new(&mut st, &c).change(&id(1), &Patch { time: Some(Some(hm("9:30"))), ..Patch::default() }, false).unwrap();
     assert_eq!(Book::new(&st, &c).page(None).unwrap().rest[0].time, None);
     assert!(Desk::new(&mut st, &c).mark(&id(99), None).is_err());
 }
@@ -414,7 +343,7 @@ fn a_day_that_starts_at_three() {
     Desk::new(&mut st, &c).set_day_start(3).unwrap();
     assert!(Desk::new(&mut st, &c).set_day_start(6).is_err());
     assert_eq!(Book::day_start(&st), 3);
-    Desk::new(&mut st, &c).remove(&id(1)).unwrap();
+    Desk::new(&mut st, &c).remove(&id(1), false).unwrap();
     assert_eq!(Book::count(&st).unwrap(), (1, 1));
 }
 
