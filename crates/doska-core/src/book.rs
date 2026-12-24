@@ -136,6 +136,22 @@ pub struct Reading {
     pub typing: bool,
 }
 
+/// Каким цветом писали какие слова. Считается заново, только если записи поменялись: строку читают на каждую букву.
+#[derive(Default)]
+pub struct Colours(Option<(u64, Seen)>);
+
+impl Colours {
+    pub fn of(&mut self, book: &Book) -> Res<&Seen> {
+        let now = book.st.conn().total_changes();
+        let kept = self.0.take().filter(|(at, _)| *at == now);
+        let fresh = match kept {
+            Some(kept) => kept,
+            None => (now, book.seen()?),
+        };
+        Ok(&self.0.insert(fresh).1)
+    }
+}
+
 /// Нерабочий ли день и сокращён ли — по производственному календарю.
 pub fn day_kind(day: Date) -> (bool, bool) {
     match kit_core::Date::new(day.year() as i32, day.month() as u32, day.day() as u32) {
@@ -569,7 +585,7 @@ impl<'a> Book<'a> {
     }
 
     /// Каким цветом писали какие слова — по последним строкам.
-    pub fn seen(&self) -> Res<Seen> {
+    fn seen(&self) -> Res<Seen> {
         let lines: Vec<(String, Item)> = self.rows("SELECT id, body FROM items WHERE kind = 'item' AND deleted = 0 AND id NOT GLOB '*@*' ORDER BY lamport DESC LIMIT 3000", &[])?;
         Ok(Seen::learn(lines.iter().map(|(_, i)| (i.text.as_str(), i.ink))))
     }

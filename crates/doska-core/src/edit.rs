@@ -7,9 +7,8 @@
 //! стало. По нему действие отменяется. Запись, которую успели поменять ещё раз (сами или с другого устройства), отмена не
 //! трогает.
 
-use crate::book::{own, Book, Reading, Series, Step};
+use crate::book::{own, Book, Colours, Reading, Series, Step};
 use crate::clock::{add_days, days_between, Clock, Hm};
-use crate::ink::Seen;
 use crate::order;
 use crate::parse::Read;
 use crate::records::*;
@@ -101,6 +100,8 @@ pub struct Written {
     pub text: String,
     /// Строки ещё нет в базе: с чем её начали.
     pub new: Option<NewLine>,
+    /// Правка — у этого дня повтора и у всех следующих.
+    pub next: bool,
     pub how: Reading,
 }
 
@@ -349,12 +350,13 @@ impl<'a> Desk<'a> {
     }
 
     /// Строку дописали: понятое — дата, время, повтор — становится полями дела. Всё это одно действие.
-    pub fn write(&mut self, w: Written, seen: &Seen) -> Res<(Change, Wrote)> {
+    pub fn write(&mut self, w: Written, colours: &mut Colours) -> Res<(Change, Wrote)> {
         let page = match &w.new {
             Some(n) => n.day,
             None => self.page_of(&w.id)?,
         };
-        let mut r = self.book().read(&w.text, &w.id, page, &w.how, seen)?;
+        let book = self.book();
+        let mut r = book.read(&w.text, &w.id, page, &w.how, colours.of(&book)?)?;
         if r.text.is_empty() {
             // Одни дата и время, а самого дела нет: строка остаётся, как написана.
             r = Read { text: tidy(&w.text), ..Read::default() };
@@ -385,11 +387,15 @@ impl<'a> Desk<'a> {
                 // День повтора остаётся на месте: новое правило само скажет, какой день первый.
                 let to = r.day.filter(|d| Some(*d) != page && (rule.is_none() || split_day(&id).is_none()));
                 if let Some(to) = to {
-                    let order = self.order_at(Some(to), None, &id)?;
-                    self.take_to(&id, Some(to), order, w.how.was.is_some() && rule.is_none())?;
+                    if w.next {
+                        id = self.take_next(&id, to)?;
+                    } else {
+                        let order = self.order_at(Some(to), None, &id)?;
+                        self.take_to(&id, Some(to), order, w.how.was.is_some() && rule.is_none())?;
+                    }
                 }
                 let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), note: None };
-                self.patch(&id, &p)?;
+                if w.next { self.patch_next(&id, &p)? } else { self.patch(&id, &p)? }
             }
         }
         if let Some(rule) = &rule {
@@ -707,15 +713,29 @@ impl<'a> Desk<'a> {
 
     /// Переносит этот день повтора со всеми следующими: каждый вторник → каждую среду, каждый день → с другого дня.
     pub fn send_next(&mut self, id: &str, to: Date) -> Res<Change> {
-        let Some((series, day)) = split_day(id) else { return self.send(&[id.into()], Some(to), &Spot::Keep) };
+        let line = self.take_next(id, to)?;
+        Ok(Change { line: (line != id).then_some(line), ..self.commit()? })
+    }
+
+    /// Возвращает номер строки на новом дне.
+    fn take_next(&mut self, id: &str, to: Date) -> Res<String> {
         let place = self.place(id)?;
+        let Some((series, day)) = split_day(id) else {
+            let order = self.order_at(Some(to), None, id)?;
+            self.take_to(id, Some(to), order, true)?;
+            return Ok(id.into());
+        };
         let (page, time) = self.book().here(&place);
         let s = self.series(series)?;
         let was = s.at(day).1.clone();
         let shifted = add_days(day, page.map_or(0, |p| days_between(p, to)));
         let rule = was.rule.moved(day, shifted);
         let first = if rule == Rule::Once { None } else { rule.first(shifted) };
-        let Some(first) = first.filter(|f| *f != day) else { return self.send(&[id.into()], Some(to), &Spot::Keep) };
+        let Some(first) = first.filter(|f| *f != day) else {
+            let order = self.order_at(Some(to), None, id)?;
+            self.take_to(id, Some(to), order, true)?;
+            return Ok(id.into());
+        };
         for (from, _) in s.rules.iter().filter(|(from, _)| *from >= day.min(first)) {
             self.unset(REPEAT, &since_id(series, *from))?;
         }
@@ -731,7 +751,7 @@ impl<'a> Desk<'a> {
             let to = self.page_of(&line)?;
             self.leave(&line, from, to, time, &place.order)?;
         }
-        Ok(Change { line: Some(line), ..self.commit()? })
+        Ok(line)
     }
 
     /// Удаляет строку: она исчезает со страниц, 30 дней её можно вернуть. `next` — этот день повтора и все следующие.

@@ -2,10 +2,12 @@
 //! «Вернуть» и блокировка: пока «Доска» закрыта PIN-кодом, каждая команда отвечает `locked`.
 
 use crate::{AppState, Res};
-use doska_core::book::{Book, DaySum, Deleted, Line, Page};
+use doska_core::book::{Book, DaySum, Deleted, Line, Page, Reading};
 use doska_core::clock::{add_days, Clock, Hm};
-use doska_core::edit::{Change, Desk, NewLine, Patch, Spot};
+use doska_core::edit::{Change, Desk, NewLine, Patch, Spot, Written, Wrote};
+use doska_core::parse::Read;
 use doska_core::records::State as Mark;
+use doska_core::repeat::Rule;
 use doska_core::{Date, Store};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -32,6 +34,10 @@ pub struct Now {
 #[derive(Serialize)]
 pub struct Done {
     undo: Option<u64>,
+    /// Новый номер строки: у повтора он свой на каждый день.
+    line: Option<String>,
+    #[serde(flatten)]
+    wrote: Wrote,
 }
 
 fn clock(state: &AppState, st: &Store) -> Clock {
@@ -49,11 +55,16 @@ fn read<T>(state: &AppState, f: impl FnOnce(Book) -> Res<T>) -> Res<T> {
 /// Меняет записи и запоминает, как вернуть. `session` — строка или карточка, в которой сейчас пишут: все правки с одним
 /// `session` подряд возвращаются разом.
 fn act(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<Change>) -> Res<Done> {
+    act_with(state, session, |d| Ok((f(d)?, Wrote::default())))
+}
+
+fn act_with(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<(Change, Wrote)>) -> Res<Done> {
     let mut st = state.store()?;
     let clock = clock(state, &st);
-    let change = f(&mut Desk::new(&mut st, &clock))?;
+    let (change, wrote) = f(&mut Desk::new(&mut st, &clock))?;
+    let line = change.line.clone();
     let undo = lock(&state.history).push(change, session);
-    Ok(Done { undo })
+    Ok(Done { undo, line, wrote })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -101,9 +112,28 @@ pub fn line_add(state: State<'_, AppState>, line: NewLine, session: Option<Strin
     act(&state, session.as_deref(), |d| d.add(line))
 }
 
+/// `next` — у этого дня повтора и у всех следующих.
 #[tauri::command]
-pub fn line_change(state: State<'_, AppState>, id: String, patch: Patch, session: Option<String>) -> Res<Done> {
-    act(&state, session.as_deref(), |d| d.change(&id, &patch))
+pub fn line_change(state: State<'_, AppState>, id: String, patch: Patch, next: bool, session: Option<String>) -> Res<Done> {
+    act(&state, session.as_deref(), |d| d.change(&id, &patch, next))
+}
+
+/// Что понятно из строки, которую пишут на странице `day`: дата, время, повтор, цвет.
+#[tauri::command]
+pub fn line_read(state: State<'_, AppState>, id: String, text: String, day: Option<Date>, how: Reading) -> Res<Read> {
+    read(&state, |b| b.read(&text, &id, day, &how, lock(&state.colours).of(&b)?))
+}
+
+/// Строку дописали: понятое становится полями дела.
+#[tauri::command]
+pub fn line_write(state: State<'_, AppState>, line: Written, session: Option<String>) -> Res<Done> {
+    act_with(&state, session.as_deref(), |d| d.write(line, &mut lock(&state.colours)))
+}
+
+/// Повтор: появился, поменялся с этого дня или (`null`) больше не нужен.
+#[tauri::command]
+pub fn line_repeat(state: State<'_, AppState>, id: String, rule: Option<Rule>, session: Option<String>) -> Res<Done> {
+    act(&state, session.as_deref(), |d| d.repeat(&id, rule))
 }
 
 #[tauri::command]
@@ -122,9 +152,16 @@ pub fn line_send(state: State<'_, AppState>, ids: Vec<String>, day: Option<Date>
     act(&state, session.as_deref(), |d| d.send(&ids, day, &spot.unwrap_or_default()))
 }
 
+/// Перенести на другой день и этот повтор, и все следующие.
 #[tauri::command]
-pub fn line_remove(state: State<'_, AppState>, id: String) -> Res<Done> {
-    act(&state, None, |d| d.remove(&id))
+pub fn line_send_next(state: State<'_, AppState>, id: String, day: Date, session: Option<String>) -> Res<Done> {
+    act(&state, session.as_deref(), |d| d.send_next(&id, day))
+}
+
+/// `next` — этот день повтора и все следующие.
+#[tauri::command]
+pub fn line_remove(state: State<'_, AppState>, id: String, next: bool) -> Res<Done> {
+    act(&state, None, |d| d.remove(&id, next))
 }
 
 #[tauri::command]
