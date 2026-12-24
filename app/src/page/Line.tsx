@@ -107,12 +107,14 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
     if (!editing && el.isContentEditable) el.removeAttribute('contenteditable');
     if (editing) reveal(el);
   }, [editing]);
-  // Выехала клавиатура телефона или выбор времени — страница стала ниже.
+  // Выехала клавиатура телефона или «Понято» — страница стала ниже; текст перешёл на вторую линейку — строка выше.
   useEffect(() => {
-    const list = editing && text.current && listOf(text.current);
+    const el = text.current;
+    const list = editing && el && listOf(el);
     if (!list) return;
-    const ro = new ResizeObserver(() => text.current && reveal(text.current));
+    const ro = new ResizeObserver(() => reveal(el));
     ro.observe(list);
+    ro.observe(el);
     return () => ro.disconnect();
   }, [editing]);
 
@@ -210,7 +212,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
         )}
         {day === null && !editing && <ToDay line={line} />}
         {desk.wide && !line.moved && !desk.edit?.draft && (
-          <button type="button" className="dots-btn" aria-label={`Подробнее: ${line.text}`} title="Подробнее" onMouseDown={keepFocus} onClick={card}>
+          <button type="button" className="dots-btn" aria-label={`Подробнее: ${line.text}`} title={['Подробнее', ...extras].join(' · ')} onMouseDown={keepFocus} onClick={card}>
             <Icon name="more" size={18} />
           </button>
         )}

@@ -1952,10 +1952,12 @@
 
 .screen .app.wide ~ .toast {
   bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  width: max-content;
+  max-width: min(640px, calc(100% - 40px));
 }
 
 /* Внизу сообщение закрыло бы строку, в которой пишут. */
-.screen .toast.up {
+.screen .app ~ .toast.up {
   top: calc(12px + env(safe-area-inset-top, 0px));
   bottom: auto;
 }
