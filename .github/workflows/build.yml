@@ -1,0 +1,47 @@
+name: Сборки
+
+# Установщик и APK собираются после слияния в main и по кнопке (Actions → Сборки → Run workflow,
+# на любой ветке), а не на каждый push: сборки под Windows и Android тратят больше всего минут
+# GitHub Actions. Правка только описаний сборку не запускает. Сборка из main выходит выпуском на GitHub —
+# по нему приложение предлагает обновиться.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+# Сборкам токен GitHub нужен только для чтения кода; выпуску — ещё и запись (свои права ниже).
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Установщик для Windows и APK для Android собирают общие сценарии kit (https://github.com/primus-fixer/kit).
+  windows:
+    uses: primus-fixer/kit/.github/workflows/windows.yml@1b8480654c69b82f129fcbd3dbc62d74339e28b1 # kit 0.15.0
+  android:
+    uses: primus-fixer/kit/.github/workflows/android.yml@1b8480654c69b82f129fcbd3dbc62d74339e28b1 # kit 0.15.0
+    with:
+      title: Доска
+      key-alias: doska
+      kit-ref: 1b8480654c69b82f129fcbd3dbc62d74339e28b1
+    secrets:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      # Псевдоним ключа: doska, если не задан этим секретом.
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+  # Выпуск на GitHub: установщики, APK и latest.json — «Доступна версия X — Обновить» в приложении.
+  release:
+    needs: [windows, android]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    uses: primus-fixer/kit/.github/workflows/release.yml@1b8480654c69b82f129fcbd3dbc62d74339e28b1 # kit 0.15.0
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

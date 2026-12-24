@@ -1,0 +1,384 @@
+// Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { store, stored } from '@primus-fixer/kit/ui';
+import { api, type Ink, type Line, type Mark, type NewLine, type Patch, type Spot } from './api';
+import * as book from './book';
+import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
+import type { StrikeApi } from './page/Strike';
+
+export type Tab = 'day' | 'week' | 'month' | 'someday' | 'settings';
+export type Sheet = { type: 'card'; id: string; fresh?: Line } | { type: 'pick'; id: string } | { type: 'jump' } | { type: 'left' } | { type: 'keys' };
+/** Сообщение внизу: `undo` — номер действия для «Вернуть», `open` — открыть страницу, куда всё ушло. */
+export type Toast = { text: string; undo?: number | null; open?: () => void };
+/** Куда попадёт дело, которое тащат: час на шкале, место в списке или просто день. */
+export type Over = { day: Day | null; min?: number; index?: number; before?: string | null; end?: boolean };
+export type Drag = { line: Line; w: number; over: Over | null };
+/** Строка, которую пишут. `draft` — она новая и ещё не записана; `hold` — строки над ней: пока пишут, она не прыгает. */
+export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[] };
+export type Turn = -1 | 0 | 1;
+
+type Session = { key: string; id: string; text: string; dirty: boolean; saved: boolean; draft: Line; after: string | null; timer?: number };
+
+/** Сколько ждать после последней буквы, чтобы сохранить недописанное. */
+const PAUSE = 1500;
+
+export const blank = (more: Partial<Line>): Line => ({
+  id: book.newId(),
+  day: null,
+  until: null,
+  kind: 'task',
+  ink: 'own',
+  text: '',
+  time: null,
+  dur: null,
+  zoned: null,
+  state: null,
+  top: 0,
+  moved: null,
+  note: '',
+  tags: [],
+  ...more,
+});
+
+/** Поля новой строки — как их ждёт ядро. */
+export const asNew = (l: Line, text: string, after: string | null): NewLine => ({
+  id: l.id,
+  day: l.day,
+  after,
+  text,
+  kind: l.kind,
+  ink: l.ink,
+  time: l.zoned?.time ?? l.time,
+  zone: l.zoned?.zone ?? null,
+  dur: l.dur,
+  until: l.until,
+  top: l.top > 0,
+});
+
+export type Desk = ReturnType<typeof useDesk>;
+
+export function useDesk(wide: boolean, fail: (e: unknown) => void) {
+  const now = book.useNow();
+  const today = now?.day ?? '';
+  const [tab, setTab] = useState<Tab>('day');
+  const [day, setDay] = useState<Day>(today);
+  const [turn, setTurn] = useState<Turn>(0);
+  // День, который был сегодняшним, когда страницу открыли: наступил новый — скажем, но сами не перелистнём.
+  const [seen, setSeen] = useState<Day>(today);
+  const [view, setViewState] = useState<'list' | 'hours'>(() => (stored('doska.view', 'list') === 'hours' ? 'hours' : 'list'));
+  const [week, setWeek] = useState<Day>(() => (today ? monday(today) : ''));
+  const [month, setMonth] = useState(() => ({ y: 0, m: 1 }));
+  const [picked, setPicked] = useState<Day>(today);
+  const [pen, setPenState] = useState<Ink>(() => (stored('doska.pen', 'own') === 'work' ? 'work' : 'own'));
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [sheet, setSheetState] = useState<Sheet | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const strikes = useMemo(() => new Map<string, StrikeApi>(), []);
+  /** День, который сейчас сверху списка недели: туда пишет «+». */
+  const here = useRef<Day | null>(null);
+  const session = useRef<Session | null>(null);
+
+  // Первое «сегодня» пришло от ядра.
+  useEffect(() => {
+    if (!today || day) return;
+    setDay(today);
+    setSeen(today);
+    setPicked(today);
+    setWeek(monday(today));
+    setMonth({ y: parts(today).y, m: parts(today).m });
+  }, [today, day]);
+
+  // Соседние страницы — заранее, чтобы перелистывалось сразу.
+  useEffect(() => {
+    if (tab === 'day' && day) book.prefetch([add(day, -1), add(day, 1)]);
+  }, [tab, day, now]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const say = (t: string | Toast) => setToast(typeof t === 'string' ? { text: t } : t);
+
+  /** Сохраняет то, что уже написано. */
+  const save = async (s: Session) => {
+    const text = s.text.trim();
+    if (!s.dirty || !text) return;
+    s.dirty = false;
+    try {
+      if (s.saved) await book.act(() => api.lineChange(s.id, { text }, s.key));
+      else {
+        s.saved = true;
+        await book.act(() => api.lineAdd(asNew(s.draft, text, s.after), s.key));
+      }
+    } catch (e) {
+      s.dirty = true;
+      if (!book.find(s.id)) s.saved = false;
+      fail(e);
+    }
+  };
+
+  /** Что над строкой: пока её пишут, она остаётся под ними, даже если время или звёздочка поставили бы её иначе. */
+  const above = (to: Day | null, id: string | null): string[] => {
+    const p = book.pageOf(to);
+    const ids = p ? [...p.top, ...p.rest].map((l) => l.id) : [];
+    const at = id ? ids.indexOf(id) : -1;
+    return at < 0 ? ids : ids.slice(0, at);
+  };
+
+  const begin = (line: Line, after: string | null, saved: boolean, on: Day | null = line.day) => {
+    session.current = { key: `${line.id}-${Date.now()}`, id: line.id, text: line.text, dirty: false, saved, draft: line, after };
+    const hold = saved ? above(on, line.id) : after ? [...above(on, after), after] : above(on, null);
+    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold });
+  };
+
+  const desk = {
+    wide,
+    today,
+    now,
+    tab,
+    day: day || today,
+    turn,
+    view,
+    week,
+    month,
+    picked,
+    pen,
+    edit,
+    drag,
+    sheet,
+    toast,
+    strikes,
+    here,
+    setWeek,
+    setMonth,
+    setPicked,
+    setDrag,
+    say,
+    hush: () => setToast(null),
+    /** Наступил новый день, а открыта страница прошедшего. */
+    turned: tab === 'day' && !!seen && day === seen && today !== seen,
+    setView(v: 'list' | 'hours') {
+      store('doska.view', v);
+      setViewState(v);
+    },
+    go(next: Tab) {
+      desk.commit();
+      setTab(next);
+      setSheetState(null);
+      if (next === 'day') {
+        setTurn(0);
+        setDay(today);
+        setSeen(today);
+      }
+    },
+    openDay(d: Day) {
+      desk.commit();
+      setTurn(diff(day, d) < 0 ? -1 : diff(day, d) > 0 ? 1 : 0);
+      setDay(d);
+      if (d === today) setSeen(today);
+      setTab('day');
+    },
+    flip(n: 1 | -1) {
+      desk.commit();
+      setTurn(n);
+      setDay(add(day, n));
+    },
+    /** Соседняя неделя или соседний месяц. */
+    page(n: 1 | -1) {
+      if (tab === 'week') setWeek(add(week, 7 * n));
+      else if (tab === 'month') setMonth((x) => stepMonth(x, n));
+    },
+    /** Вернулись в приложение: если за это время наступил новый день — открыть его. */
+    wake() {
+      if (!session.current && !sheet && tab === 'day' && day === seen && today && today !== seen) desk.go('day');
+    },
+
+    /** Окно открывается — недописанная строка сначала записывается. */
+    openSheet(next: Sheet) {
+      desk.commit();
+      setSheetState(next);
+    },
+    closeSheet: () => setSheetState(null),
+    pickDay: (id: string) => desk.openSheet({ type: 'pick', id }),
+
+    /** Действие без сообщения: вернуть его можно клавишами Ctrl+Z. */
+    async run(f: () => Promise<{ undo: number | null }>, local?: () => void): Promise<number | null> {
+      try {
+        return await book.act(f, local);
+      } catch (e) {
+        fail(e);
+        return null;
+      }
+    },
+    /** То же с сообщением и «Вернуть». */
+    async act(text: string, f: () => Promise<{ undo: number | null }>, open?: () => void) {
+      try {
+        const undo = await book.act(f);
+        if (undo !== null) say({ text, undo, open });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    async undo(number: number | null) {
+      setToast(null);
+      try {
+        if (await book.undo(number)) {
+          if (number === null) say('Отменено');
+        } else if (number === null) say('Отменять больше нечего');
+      } catch (e) {
+        fail(e);
+      }
+    },
+
+    toggle(id: string) {
+      const l = book.find(id);
+      if (!l || l.kind !== 'task') return;
+      const mark: Mark | null = l.state ? null : 'done';
+      void desk.run(
+        () => api.lineMark(id, mark, null),
+        () => book.patch(id, { state: mark }),
+      );
+    },
+    mark(id: string, mark: Mark | null, text: string) {
+      void desk.act(text, () => api.lineMark(id, mark, null));
+    },
+    star(id: string, on: boolean) {
+      const s = session.current;
+      if (s?.id === id && !s.saved) {
+        const taken = book.pageOf(s.draft.day)?.top.length ?? 0;
+        if (on && taken >= 3) return say('Главных дел на день — не больше трёх');
+        return desk.change({ top: on ? 1 : 0 });
+      }
+      void desk.run(() => api.lineStar(id, on, s?.id === id ? s.key : null));
+    },
+    /** На другой день (`null` — «Когда-нибудь»). */
+    put(id: string, to: Day | null) {
+      const text = `Перенесено: ${whenText(to, today)}`;
+      void desk.act(text, () => api.lineSend([id], to, 'keep', null), to === (tab === 'day' ? day : null) ? undefined : () => (to ? desk.openDay(to) : desk.go('someday')));
+    },
+    async drop(line: Line, over: Over) {
+      try {
+        if (over.min !== undefined && over.day) {
+          const to = over.day;
+          const key = `drop-${line.id}-${Date.now()}`;
+          if (line.day !== to) await book.act(() => api.lineSend([line.id], to, 'keep', key));
+          await book.act(() => api.lineChange(line.id, { time: toTime(over.min!), zone: null, dur: line.dur ?? 60 }, key));
+        } else if (over.end) {
+          if (line.day !== over.day) await desk.put(line.id, over.day);
+        } else if (line.day !== over.day) {
+          const spot: Spot = over.before ? { before: over.before } : 'end';
+          const undo = await book.act(() => api.lineSend([line.id], over.day, spot, null));
+          say({ text: `Перенесено: ${whenText(over.day, today)}`, undo });
+        } else if (line.time) say('Дела со временем стоят по часам: время меняется на шкале или в карточке');
+        else if (!line.until) await book.act(() => api.lineSend([line.id], over.day, over.before ? { before: over.before } : 'end', null));
+      } catch (e) {
+        fail(e);
+      }
+    },
+    remove(id: string) {
+      session.current = null;
+      setEdit(null);
+      void desk.act('Удалено', () => api.lineRemove(id));
+    },
+    untrace(id: string, from: Day) {
+      void desk.act('След убран', () => api.lineUntrace(id, from));
+    },
+
+    /** Пишем в готовой строке. `on` — на какой странице: событие на несколько дней стоит на каждой. */
+    open(line: Line, on: Day | null = line.day) {
+      desk.commit();
+      begin(line, null, true, on);
+    },
+    /** Новая строка: в конце страницы или сразу после `after`. */
+    add(to: Day | null, after: string | null = null, more: Partial<Line> = {}) {
+      desk.commit();
+      begin(blank({ day: to, ink: pen, ...more }), after, false);
+    },
+    /** «+» на полочке: чистая строка на том дне, что на экране, даже если пустого места не видно. */
+    addHere() {
+      desk.add({ day, week: here.current ?? today, month: picked, someday: null, settings: today }[tab]);
+    },
+    /** Нажали на пустой час: на компьютере строка появляется в списке, на телефоне открывается карточка. */
+    addAt(to: Day, min: number) {
+      const more = { time: toTime(min) };
+      if (wide) return desk.add(to, null, more);
+      const line = blank({ day: to, ink: pen, ...more });
+      desk.openSheet({ type: 'card', id: line.id, fresh: line });
+    },
+    write(id: string, text: string) {
+      const s = session.current;
+      if (!s || s.id !== id) return;
+      s.text = text;
+      s.dirty = true;
+      window.clearTimeout(s.timer);
+      s.timer = window.setTimeout(() => session.current === s && void save(s), PAUSE);
+      const empty = !text.trim();
+      setEdit((e) => (e && e.id === id && e.empty !== empty ? { ...e, empty } : e));
+    },
+    /** Меняет вид, время, ручку у строки, которую пишут. */
+    change(p: Partial<Line>) {
+      const s = session.current;
+      if (!s) return;
+      if (p.kind && p.kind !== 'task') p = { ...p, top: 0, state: null };
+      if (!s.saved) {
+        Object.assign(s.draft, p);
+        setEdit((e) => e && { ...e, draft: { ...s.draft } });
+        return;
+      }
+      const { top: _, state: __, zoned: ___, ...rest } = p;
+      const patch: Patch = p.time !== undefined ? { ...rest, zone: null } : rest;
+      void desk.run(
+        () => api.lineChange(s.id, patch, s.key),
+        () => book.patch(s.id, p),
+      );
+    },
+    setInk(ink: Ink) {
+      store('doska.pen', ink);
+      setPenState(ink);
+      if (session.current) desk.change({ ink });
+    },
+    /** Ушли со строки: пустая исчезает, написанное записывается. */
+    commit(id?: string) {
+      const s = session.current;
+      if (!s || (id !== undefined && s.id !== id)) return;
+      session.current = null;
+      window.clearTimeout(s.timer);
+      setEdit(null);
+      const text = s.text.trim();
+      if (!text) {
+        if (s.saved) void desk.act('Удалено', () => api.lineRemove(s.id));
+      } else if (!s.saved) {
+        const line = { ...s.draft, text };
+        void desk.run(
+          () => api.lineAdd(asNew(line, text, s.after), s.key),
+          () => book.insert(line, s.after),
+        );
+      } else if (s.dirty)
+        void desk.run(
+          () => api.lineChange(s.id, { text }, s.key),
+          () => book.patch(s.id, { text }),
+        );
+    },
+    /** Enter: следующая строка. Под делом без времени — сразу за ним, иначе в конце страницы. */
+    enter(id: string) {
+      const s = session.current;
+      if (!s || s.id !== id) return;
+      if (!s.text.trim()) return void (document.activeElement as HTMLElement | null)?.blur();
+      const line = book.find(id) ?? s.draft;
+      const after = line.time || line.top || line.until ? null : id;
+      desk.commit(id);
+      desk.add(line.day, after);
+    },
+  };
+  return desk;
+}
+
+export const DeskContext = createContext<Desk | null>(null);
+export function useDeskContext(): Desk {
+  const d = useContext(DeskContext);
+  if (!d) throw new Error('нет DeskContext');
+  return d;
+}
