@@ -208,9 +208,9 @@ export function find(id: string): Line | undefined {
 }
 export const pageOf = (day: Day | null) => pages.get(keyOf(day));
 
-/** Меняет строку на экране, не дожидаясь ядра. */
-export function patch(id: string, p: Partial<Line>) {
-  const map = (list: Line[]) => list.map((l) => (l.id === id && !l.moved ? { ...l, ...p } : l));
+/** Меняет строку на экране, не дожидаясь ядра; `null` — она ушла с этой страницы. */
+export function patch(id: string, p: Partial<Line> | null) {
+  const map = (list: Line[]) => list.flatMap((l) => (l.id === id && !l.moved ? (p ? [{ ...l, ...p }] : []) : [l]));
   for (const [k, v] of pages) pages.set(k, { ...v, spans: map(v.spans), top: map(v.top), rest: map(v.rest) });
 }
 
@@ -223,16 +223,16 @@ export function insert(line: Line, after: string | null) {
   pages.set(keyOf(line.day), { ...p, rest });
 }
 
-/** Правка: сразу на экране (`local`), потом в ядре, потом перечитать. Возвращает номер для «Вернуть». Не вышло — экран
- * вернётся к тому, что в базе, а ошибка уйдёт вызвавшему. */
-export async function act(run: () => Promise<Done>, local?: () => void): Promise<number | null> {
+/** Правка: сразу на экране (`local`), потом в ядре, потом перечитать. Не вышло — экран вернётся к тому, что в базе, а
+ * ошибка уйдёт вызвавшему. */
+export async function act(run: () => Promise<Done>, local?: () => void): Promise<Done> {
   if (local) {
     local();
     bump();
   }
   writing++;
   try {
-    return (await inOrder(run)).undo;
+    return await inOrder(run);
   } finally {
     writing--;
     await reload();

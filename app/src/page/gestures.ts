@@ -4,7 +4,7 @@
 // Три движения одним пальцем не путаются так: черта начинается на тексте или значке, перелистывание — на пустом месте,
 // вертикальное движение — всегда прокрутка (её ведёт сам браузер: `touch-action: pan-y`).
 import { useEffect, type RefObject } from 'react';
-import { api, type Line } from '../api';
+import type { Line } from '../api';
 import * as book from '../book';
 import { add, toTime, type Day } from '../dates';
 import type { Desk, Over } from '../desk';
@@ -281,14 +281,9 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
       } else if (was.mode === 'page') {
         if (!cancel && Math.abs(dx) > 56) desk.page(dx < 0 ? 1 : -1);
       } else if (was.mode === 'resize' && was.line) {
-        const { id } = was.line;
         const dur = was.dur!;
-        if (cancel) stretch(id, was.was!);
-        else if (dur !== was.was)
-          void desk.run(
-            () => api.lineChange(id, { dur }, null),
-            () => book.patch(id, { dur }),
-          );
+        if (cancel) stretch(was.line.id, was.was!);
+        else if (dur !== was.was) void desk.alter(was.line, { dur }, { dur });
       } else if (was.mode === 'drag' && was.line) {
         const over = desk.drag?.over;
         // Дело остаётся бледным на старом месте, пока не встанет на новое: ничего не прыгает.

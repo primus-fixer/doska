@@ -17,7 +17,7 @@ export function PickSheet({ id }: { id: string }) {
         value={line.day}
         onPick={(d) => {
           desk.closeSheet();
-          if (d !== line.day) desk.put(id, d);
+          if (d !== line.day) void desk.put(line, d);
         }}
       />
     </Sheet>

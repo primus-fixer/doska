@@ -1,26 +1,32 @@
-// Карточка строки: всё о ней в одном окне. Правки записываются сразу; все правки одного открытия возвращает одно «Вернуть».
+// Карточка строки: всё о ней в одном окне. Правки записываются сразу; все правки одного открытия возвращает одно
+// «Вернуть». У повтора сверху выбор: «Только это» или «Это и следующие».
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, type Line, type Patch } from '../api';
+import { api, type Done, type Line, type Patch } from '../api';
 import * as book from '../book';
 import { ZONES, add, clock, dayMonth, shortDay, span, zoneCity } from '../dates';
 import { asNew, useDeskContext } from '../desk';
 import { MarkButton } from '../page/Line';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
 import { KINDS } from '../page/Tray';
+import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
+import { RepeatPane } from './Repeat';
 import { Sheet } from './Sheet';
 
 const DURS = [15, 30, 45, 60, 90, 120, 180, 240, 480];
 /** Сколько ждать после последней буквы, чтобы сохранить. */
 const PAUSE = 800;
 
-export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
+export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const desk = useDeskContext();
+  // У повтора номер строки меняется вместе с днём: карточка остаётся с ней.
+  const [id, setId] = useState(opened);
   const [line, setLine] = book.useLine(id, fresh);
   const [session] = useState(() => `card-${id}-${Date.now()}`);
+  const [scope, setScope] = useState<'one' | 'next'>('one');
   const [text, setText] = useState(line?.text ?? '');
   const [note, setNote] = useState(line?.note ?? '');
-  const [pane, setPane] = useState<'day' | 'until' | null>(null);
+  const [pane, setPane] = useState<'day' | 'until' | 'repeat' | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   // Что напечатано, но ещё не записано.
   const typed = useRef<{ patch: Patch; timer?: number }>({ patch: {} });
@@ -45,15 +51,28 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
 
   if (!line) return null;
 
+  const next = !!line.repeat && scope === 'next';
   const put = (p: Partial<Line>, patch: Patch = p as Patch) => {
     setLine({ ...line, ...p });
-    if (!fresh) void desk.run(() => api.lineChange(id, patch, session));
+    if (!fresh) void desk.run(() => api.lineChange(id, patch, next, session));
   };
   const flush = () => {
     const { patch, timer } = typed.current;
     window.clearTimeout(timer);
     typed.current = { patch: {} };
-    if (!fresh && Object.keys(patch).length) void desk.run(() => api.lineChange(id, patch, session), () => patch.text && book.patch(id, { text: patch.text }));
+    if (!fresh && Object.keys(patch).length) void desk.run(() => api.lineChange(id, patch, next, session), () => patch.text && book.patch(id, { text: patch.text }));
+  };
+  /** Правка, после которой строка может встать на другой день. */
+  const move = (f: () => Promise<Done>) =>
+    void desk.run(async () => {
+      const done = await f();
+      if (done.line) setId(done.line);
+      return done;
+    });
+  const setRule = (rule: Rule | null) => {
+    flush();
+    if (fresh) setLine({ ...line, repeat: rule && day ? { rule, label: ruleText(rule), day } : null });
+    else move(() => api.lineRepeat(id, rule, session));
   };
   const type = (p: Patch) => {
     const t = typed.current;
@@ -64,7 +83,11 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
   const close = () => {
     flush();
     const words = text.trim();
-    if (fresh && words) void desk.act('Записано', () => api.lineAdd({ ...asNew({ ...line, text: words }, words, null) }, session).then(async (d) => (note.trim() ? api.lineChange(id, { note }, session) : d)));
+    const add = async () => {
+      const done = await api.lineAdd(asNew(line, words, null), session);
+      return note.trim() ? api.lineChange(done.line ?? id, { note }, !!line.repeat, session) : done;
+    };
+    if (fresh && words) void desk.act(line.repeat ? `Записано: ${line.repeat.label}` : 'Записано', add);
     desk.closeSheet();
   };
   const star = async (on: boolean) => {
@@ -77,10 +100,10 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
   const time = zoned?.time ?? line.time ?? '';
   const setTime = (t: string) => put({ time: t || null, zoned: t && zoned ? { ...zoned, time: t } : null }, { time: t || null });
   const setZone = (z: string) => put({ zoned: z && time ? { day, time, zone: z } : null }, { time: time || null, zone: z || null });
-  const dateBox = (key: 'day' | 'until', value: string | null, none: string) => (
+  const box = (key: 'day' | 'until' | 'repeat', words: string, icon = 'calendar') => (
     <button type="button" className="input datebox" aria-expanded={pane === key} onClick={() => setPane(pane === key ? null : key)}>
-      <span>{value ? shortDay(value) : none}</span>
-      <Icon name="calendar" size={18} />
+      <span>{words}</span>
+      <Icon name={icon} size={18} />
     </button>
   );
   const zones: [string, string][] = zone && !ZONES.some(([z]) => z === zone) ? [...ZONES, [zone, zoneCity(zone)]] : ZONES;
@@ -110,6 +133,22 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
           }}
         />
       </div>
+      {line.repeat && !fresh && (
+        <Seg
+          small
+          cols
+          label="Что менять"
+          value={scope}
+          options={[
+            ['one', 'Только это'],
+            ['next', 'Это и следующие'],
+          ]}
+          onChange={(s) => {
+            flush();
+            setScope(s);
+          }}
+        />
+      )}
       <div className="card-row">
         <Seg small label="Вид" value={line.kind} options={KINDS} onChange={(kind) => put({ kind, ...(kind === 'task' ? {} : { top: 0, state: null }), ...(kind === 'event' ? {} : { until: null }) }, { kind })} />
         <Seg
@@ -131,12 +170,12 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
       <div className="card-grid">
         <div className="field">
           <span>{line.kind === 'event' ? 'С какого дня' : 'День'}</span>
-          {dateBox('day', day, 'без даты')}
+          {box('day', day ? shortDay(day) : 'без даты')}
         </div>
         {line.kind === 'event' && day && (
           <div className="field">
             <span>По какой</span>
-            {dateBox('until', until, 'один день')}
+            {box('until', until ? shortDay(until) : 'один день')}
           </div>
         )}
         {day && (
@@ -171,6 +210,12 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
             </select>
           </label>
         )}
+        {day && (
+          <div className="field">
+            <span>Повтор</span>
+            {box('repeat', line.repeat?.label ?? 'без повтора', 'repeat')}
+          </div>
+        )}
       </div>
       {away && (
         <p className="small muted">
@@ -181,13 +226,20 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
       {pane === 'day' && (
         <DayChoice
           value={day}
+          noDate={!next}
           onPick={(d) => {
             setPane(null);
             if (d === day) return;
-            if (fresh) setLine({ ...line, day: d, ...(d ? {} : { time: null, zoned: null, until: null, top: 0 }) });
-            else void desk.run(() => api.lineSend([id], d, 'keep', session));
+            if (fresh) setLine({ ...line, day: d, ...(d ? {} : { time: null, zoned: null, until: null, top: 0, repeat: null }) });
+            else move(() => (next && d ? api.lineSendNext(id, d, session) : api.lineSend([id], d, 'keep', session)));
           }}
         />
+      )}
+      {pane === 'repeat' && day && (
+        <>
+          <RepeatPane rule={line.repeat?.rule ?? null} day={day} of={line.kind} onPick={setRule} />
+          {line.repeat && !fresh && <p className="small muted">Повтор меняется с этого дня. Прошлые страницы остаются, как были.</p>}
+        </>
       )}
       {pane === 'until' && day && (
         <>
@@ -251,10 +303,10 @@ export function CardSheet({ id, fresh }: { id: string; fresh?: Line }) {
               window.clearTimeout(typed.current.timer);
               typed.current = { patch: {} };
               desk.closeSheet();
-              desk.remove(id);
+              desk.remove(id, next);
             }}
           >
-            Удалить
+            {!line.repeat ? 'Удалить' : next ? 'Удалить это и следующие' : 'Удалить только это'}
           </button>
         )}
       </div>
