@@ -8,7 +8,7 @@
 use crate::clock::{add_days, days_between, Hm};
 use crate::records::{Ink, Kind};
 use crate::repeat::Rule;
-use crate::words::{self, SHORT};
+use crate::words::{self, FROM_DAY, SHORT};
 use jiff::civil::Date;
 use jiff::ToSpan;
 use serde::Serialize;
@@ -145,8 +145,6 @@ const DASH: &[&str] = &["-", "–", "—"];
 const WEEKDAY: [&str; 7] = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
 /// «в среду»
 const ON_DAY: [&str; 7] = ["понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье"];
-/// «со среды»
-const FROM_DAY: [&str; 7] = ["понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья"];
 /// «по средам»
 const EACH_DAY: [&str; 7] = ["понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям"];
 const MONTH: [&[&str]; 12] = [
@@ -154,9 +152,15 @@ const MONTH: [&[&str]; 12] = [
     &["июля", "июл"], &["августа", "авг"], &["сентября", "сент", "сен"], &["октября", "окт"], &["ноября", "нояб", "ноя"], &["декабря", "дек"],
 ];
 /// Предлоги, после которых дата или время — не про то, когда делать: «акт от 12.11», «сдать до пятницы».
-const ABOUT: &[&str] = &["за", "от", "до", "к", "ко", "после", "перед", "с", "со", "по", "про", "о", "об", "из", "между", "около", "районе", "№", "n"];
-/// Перед «3.12» — номер пункта, а не дата: «п. 3.12 договора».
-const CLAUSE: &[&str] = &["п", "пп", "пункт", "пункта", "пункту", "пункте", "рис", "табл", "ст", "гост", "сп", "снип", "пуэ", "версия", "версии", "версию", "раздел", "раздела", "приложение", "приложения", "глава", "№"];
+const ABOUT: &[&str] = &["за", "от", "до", "к", "ко", "после", "перед", "с", "со", "по", "про", "о", "об", "из", "между", "около", "районе", "позднее", "позже", "ранее", "раньше", "№", "n"];
+/// «План на завтра» пишут сегодня: день относится к самому слову, а не к тому, когда делать.
+const FOR_DAY: &[&str] = &["план", "планы", "список", "меню", "прогноз", "погода", "погоду", "билет", "билеты", "билета", "билетов", "повестка", "повестку", "расписание", "график", "задачи", "дела", "заявка", "заявку", "заявки"];
+/// Перед «3.12» — номер пункта или версии, а не дата: «п. 3.12 договора», «прошивка 1.04».
+const CLAUSE: &[&str] = &[
+    "п", "пп", "пункт", "пункта", "пункту", "пункте", "рис", "табл", "ст", "гост", "сп", "снип", "пуэ", "раздел", "раздела", "приложение", "приложения", "глава", "№", "версия", "версии", "версию",
+    "прошивка", "прошивки", "прошивку", "прошивке", "прошивкой", "релиз", "релиза", "релизу", "ревизия", "ревизии", "ревизию", "редакция", "редакции", "сборка", "сборки", "сборку", "уставка", "уставки", "уставку",
+    "v", "ver", "rev", "fw",
+];
 /// После «в 3» — не время, а счёт: «в 3 этапа», «в 10 ячейке», «в 2 раза».
 const NOT_HOURS: &[&str] = &[
     "раз", "раза", "разу", "этап", "этапа", "этапе", "этапов", "этапах", "смену", "смены", "смен", "смене", "экземпляра", "экземпляре", "экземплярах", "слой", "слоя", "слоев",
@@ -313,6 +317,10 @@ impl Scan<'_> {
     /// «15:30»; с предлогом — ещё «15.30» и «15-30». Возвращает, где кончилось, и минуты от полуночи.
     fn exact(&self, i: usize, loose: bool) -> Option<(usize, u32)> {
         let (h, m) = (self.num(i)?, self.num(i + 2)?);
+        // «в 10-11» — два часа, а не минуты; «в 14-15» — то ли минуты, то ли часы: пусть остаётся текстом.
+        if self.one(i + 1, DASH) && (m % 5 != 0 || m == h + 1) {
+            return None;
+        }
         let sep = self.w(i + 1) == ":" || loose && (self.w(i + 1) == "." || self.one(i + 1, DASH));
         let two = self.toks[i + 2].to - self.toks[i + 2].from == 2;
         let more = self.glued(i + 3) && (self.w(i + 3) == ":" || self.w(i + 3) == "." && self.glued(i + 4));
@@ -324,7 +332,7 @@ impl Scan<'_> {
     fn point(&self, i: usize, loose: bool, part: &str) -> Option<(usize, u32, bool)> {
         let said = |j: usize| if self.one(j, PARTS) { (j + 1, self.w(j).to_string()) } else { (j, part.to_string()) };
         if let Some((j, m)) = self.exact(i, loose) {
-            let (k, part) = said(j);
+            let (k, part) = said(j + (self.w(i + 1) == ":" && self.w(j) == "ч") as usize);
             let m = if part.is_empty() { m } else { hour(m / 60, &part) * 60 + m % 60 };
             // «в 10-15 минутах» — не время.
             return Some((k, m, self.w(i + 1) == ":" || !part.is_empty()));
@@ -385,21 +393,26 @@ impl Scan<'_> {
             let (j, m, _) = (self.w(i + 1) == "в").then(|| self.point(i + 2, true, part))??;
             return (!self.counts(j)).then(|| hit(i, j, (Hm::new(m as u16), None), label(m, None)))?;
         }
-        // «в 12-14 часов»
-        if let (true, Some(a), true, Some(b), true) = (self.w(i) == "в", self.num(i + 1), self.one(i + 2, DASH), self.num(i + 3), self.one(i + 4, HOURS)) {
-            let (a, b) = (hour(a, "") * 60, hour(b, "") * 60);
-            return (a < b && b <= 1440).then(|| hit(i, i + 5, (Hm::new(a as u16), Some(b - a)), label(a, Some(b))))?;
+        // «в 12-14 часов», «в 10-11»
+        if let (true, Some(a), true, Some(b)) = (self.w(i) == "в", self.num(i + 1), self.one(i + 2, DASH), self.num(i + 3)) {
+            let hours = self.one(i + 4, HOURS);
+            if hours || b % 5 != 0 && !self.counts(i + 4) {
+                let (a, b) = (hour(a, "") * 60, hour(b, "") * 60);
+                return (a < b && b <= 1440).then(|| hit(i, i + 4 + hours as usize, (Hm::new(a as u16), Some(b - a)), label(a, Some(b))))?;
+            }
         }
         // «с 10 до 12», «10:00–12:00», «в 10:00-12:00»
         let lead = self.one(i, &["с", "со", "в", "во"]) as usize;
         if let Some((j, a, sure)) = self.point(i + lead, lead == 1, "") {
-            let dash = self.one(j, DASH) && self.exact(i + lead, lead == 1).is_some();
+            // «10:00-12:00», с предлогом — и «в 8.30-9.00»
+            let exact = self.exact(i + lead, lead == 1).is_some();
+            let dash = exact && self.one(j, DASH);
             if dash || self.w(i) == "с" && self.w(j) == "до" {
-                if let Some((k, b, also)) = self.point(j + 1, true, "").filter(|(k, _, also)| good(*k, *also) && (!dash || *also)) {
+                if let Some((k, b, also)) = self.point(j + 1, true, "").filter(|(k, _, also)| good(*k, *also) && (!dash || *also || lead == 1 && self.exact(j + 1, true).is_some())) {
                     // «с 7 до 9 утра» — утро у обоих; «с 6 до 8» — вечер: шесть без «утра» — после полудня, значит, и восемь.
                     let a = if !sure && also && a >= b && a >= 720 { a - 720 } else { a };
                     let b = if !also && b <= a && b < 720 { b + 720 } else { b };
-                    if b > a && b <= 1440 && (sure || self.w(i) == "с") {
+                    if b > a && b <= 1440 && (sure || exact || self.w(i) == "с") {
                         return hit(i, k, (Hm::new(a as u16), Some(b - a)), label(a, Some(b)));
                     }
                 }
@@ -427,19 +440,25 @@ impl Scan<'_> {
             _ if self.about(i) => None,
             // «15:30 созвон», «7 вечера кино»; «3 дня» без «часа» — это дни.
             _ => {
-                self.num(i)?;
+                let h = self.num(i)?;
+                // «завтра 15.30 созвон»: в начале строки и сразу за датой это время, если числом и месяцем быть не может.
+                if let Some((j, m)) = self.exact(i, true).filter(|_| self.w(i + 1) == "." && (7..24).contains(&h)) {
+                    let minutes = m % 60;
+                    let after = i == 0 || (i.saturating_sub(4)..i).any(|k| self.when(k).is_some_and(|d| d.to == i));
+                    return (after && minutes % 5 == 0 && !(1..=12).contains(&minutes) && !self.one(j, UNITS)).then(|| hit(i, j, (Hm::new(m as u16), None), label(m, None)))?;
+                }
                 let (j, m, _) = self.point(i, false, "").filter(|_| self.exact(i, false).is_some() || self.one(i + 1, &["утра", "вечера", "ночи"]))?;
                 hit(i, j, (Hm::new(m as u16), None), label(m, None))
             }
         }
     }
 
-    /// «Таблетки в 9 и в 15» — времени два, и какое из них ставить, не решаем: остаётся текстом.
-    fn several(&mut self) {
+    /// «Таблетки в 9 и в 15», «подпись 12.01 и 13.01» — их два, и какое из них ставить, не решаем: остаётся текстом.
+    fn several<T>(&mut self, find: impl Fn(&Self, usize) -> Option<Hit<T>>) {
         for i in 0..self.toks.len() {
-            let Some(first) = self.time(i).filter(|h| self.apart(h.from, h.to)) else { continue };
+            let Some(first) = find(self, i).filter(|h| self.apart(h.from, h.to)) else { continue };
             let mut to = first.to;
-            while let Some(next) = self.one(to, &["и", "или", ","]).then(|| self.time(to + 1)).flatten().filter(|h| self.apart(h.from, h.to)) {
+            while let Some(next) = self.one(to, &["и", "или", ","]).then(|| find(self, to + 1)).flatten().filter(|h| self.apart(h.from, h.to)) {
                 to = next.to;
             }
             if to > first.to {
@@ -477,6 +496,13 @@ impl Scan<'_> {
         (!self.one(j, PARTS)).then(|| hit(i, j, m, words::span(m)))?
     }
 
+    /// «в 16 созвон 30 минут»: время уже есть, и последнее в строке — сколько это займёт.
+    fn last(&self, i: usize) -> Option<Hit<u32>> {
+        let (j, m) = self.length(i).filter(|_| self.w(i) != "час" && !self.about(i) && !matches!(self.before(i), "через" | "каждые"))?;
+        let end = self.toks[j..].iter().all(|t| t.used == Use::Taken || !t.low.chars().any(char::is_alphanumeric));
+        (end && i > 0).then(|| hit(i, j, m, words::span(m)))?
+    }
+
     /// «через 2 часа» — от того времени, что сейчас.
     fn later(&self, i: usize) -> Option<Hit<u32>> {
         let (j, m) = (self.w(i) == "через").then(|| self.length(i + 1))??;
@@ -484,16 +510,21 @@ impl Scan<'_> {
         (self.w(j) != "после" && at < 2880).then(|| hit(i, j, at, clock(at % 1440)))?
     }
 
-    /// Пояс — сразу за временем или прямо перед ним: «в 10 по Москве», «10:00 мск».
+    /// Пояс — сразу за временем или прямо перед ним: «в 10 по Москве», «10:00 мск», «10:00 (мск)».
     fn zone(&self, i: usize) -> Option<Hit<&'static str>> {
-        let by = self.one(i, &["по"]) as usize;
+        let open = (self.w(i) == "(") as usize;
+        let by = open + self.one(i + open, &["по"]) as usize;
         let (zone, names) = ZONES.iter().find(|(_, names)| self.one(i + by, names))?;
         let mut j = i + by + 1;
         let short = matches!(self.w(i + by), "мск" | "екб" | "нск" | "utc" | "gmt");
-        if by == 0 && !short {
+        if by == open && !short {
             return None;
         }
         j += (self.w(j) == "времени") as usize;
+        if open == 1 {
+            (self.w(j) == ")").then_some(())?;
+            j += 1;
+        }
         let taken = |i: Option<usize>| i.and_then(|i| self.toks.get(i)).is_some_and(|t| t.used == Use::Taken);
         let near = taken(i.checked_sub(1)) || taken(Some(j));
         let label = match names[0] {
@@ -632,8 +663,11 @@ impl Scan<'_> {
     fn when(&self, i: usize) -> Option<Hit<Date>> {
         let today = self.ctx.today;
         let say = |from: usize, to: usize, day: Date| {
-            // «30.12 (ср)», «30 декабря, среда» — день недели уже ясен из числа.
+            // «30.12 (ср)», «30 декабря, среда», «завтра, 25 декабря» — это один и тот же день.
             let open = self.one(to, &["(", ","]) as usize;
+            if let Some((j, _)) = self.date(to + open).filter(|(_, d)| *d == day) {
+                return hit(from, j + (self.w(to) == "(" && self.w(j) == ")") as usize, day, words::full(day, today));
+            }
             let named = self.weekday(to + open, &WEEKDAY).or_else(|| self.weekday(to + open, &ON_DAY)).filter(|(_, d)| *d == words::weekday(day));
             let to = match named {
                 Some((j, _)) if self.w(to) == "(" => j + (self.w(j) == ")") as usize,
@@ -643,7 +677,11 @@ impl Scan<'_> {
             hit(from, to, day, words::full(day, today))
         };
         let w = self.w(i);
-        if w == "на" && self.asked(i) {
+        if w == "на" && (self.asked(i) || FOR_DAY.contains(&self.before(i))) {
+            return None;
+        }
+        // «1 и 15 января» — дней два.
+        if matches!(self.before(i), "и" | ",") && self.num(i).is_some() && i.checked_sub(2).is_some_and(|k| self.toks[k].num.is_some() && !self.glued(k)) {
             return None;
         }
         if matches!(w, "в" | "во" | "на") {
@@ -727,6 +765,19 @@ impl Scan<'_> {
             }
         }
         // «с 28 по 30 декабря»: месяц один на двоих
+        // «с понедельника на 3 дня», «на 3 дня с 28 декабря», «14 дней с 1 июля»
+        let long = |i: usize| self.period(i).filter(|(_, n)| (2..=366).contains(n) && self.count(i).is_some());
+        let begin = |i: usize| self.weekday(i, &FROM_DAY).map(|(j, d)| (j, self.next(d))).or_else(|| self.date(i));
+        let last = |a: Date, n: u32| add_days(a, n as i32 - 1);
+        if let Some((j, a)) = (with == 1).then(|| begin(from)).flatten().filter(|(j, _)| self.w(*j) == "на") {
+            let (k, n) = long(j + 1)?;
+            return say(k, a, last(a, n));
+        }
+        let on = (self.w(i) == "на") as usize;
+        if let Some((j, n)) = long(i + on).filter(|(j, _)| self.one(*j, &["с", "со"])) {
+            let (k, a) = begin(j + 1)?;
+            return say(k, a, last(a, n));
+        }
         let first = self.num(from).and_then(|n| i8::try_from(n).ok());
         let j = self.ending(from + 1);
         if let (Some(a), true) = (first, by(j)) {
@@ -809,8 +860,17 @@ impl Scan<'_> {
         let week = |to: usize, days: Vec<u8>| rule(to, Rule::Week { days });
         let done = |j: usize| (self.w(j) == "после" && self.one(j + 1, &["выполнения", "сделанного", "отметки", "предыдущего"])).then_some(j + 2);
         let n = |n: u32| u16::try_from(n).ok();
+        // «каждый день, кроме воскресенья»; исключение незнакомое — повтор не понят вовсе.
+        let daily = |j: usize| {
+            let k = j + (self.w(j) == ",") as usize;
+            match self.w(k) {
+                "кроме" if self.w(k + 1) == "выходных" => rule(k + 2, Rule::Workday),
+                "кроме" => self.weekdays(k + 1, &FROM_DAY).and_then(|(to, not)| week(to, (1..=7).filter(|d| !not.contains(d)).collect())),
+                _ => rule(j, Rule::Day),
+            }
+        };
         match self.w(i) {
-            "ежедневно" => rule(i + 1, Rule::Day),
+            "ежедневно" => daily(i + 1),
             "еженедельно" => hit(i, i + 1, Often::Week, ""),
             "ежемесячно" => hit(i, i + 1, Often::Month, ""),
             "ежегодно" => hit(i, i + 1, Often::Year, ""),
@@ -818,23 +878,29 @@ impl Scan<'_> {
                 if let Some((k, days)) = self.period(i + 1).and_then(|(j, days)| Some((done(j)?, days))) {
                     return rule(k, Rule::After { n: n(days)? });
                 }
-                (self.w(i + 1) == "день").then(|| rule(i + 2, Rule::Days { n: 2 }))?
+                (self.w(i + 1) == "день" && self.w(i + 2) != "после").then(|| rule(i + 2, Rule::Days { n: 2 }))?
             }
             "каждый" | "каждую" | "каждое" | "каждые" | "каждого" => {
                 let j = i + 1;
                 match self.w(j) {
-                    "день" | "сутки" | "дня" => return rule(j + 1, Rule::Day),
+                    "день" | "сутки" | "дня" => return daily(j + 1),
+                    "будень" => return rule(j + 1, Rule::Workday),
                     "будний" | "рабочий" if self.w(j + 1) == "день" => return rule(j + 2, Rule::Workday),
                     "выходной" | "выходные" => return week(j + 1, vec![6, 7]),
                     "второй" if self.w(j + 1) == "день" => return rule(j + 2, Rule::Days { n: 2 }),
                     "последний" if self.w(j + 1) == "день" && self.w(j + 2) == "месяца" => return rule(j + 3, Rule::Last),
                     "неделю" => return hit(i, j + 1, Often::Week, ""),
-                    "месяц" | "месяца" => return hit(i, j + 1, Often::Month, ""),
+                    // «20–25 числа каждого месяца» — не одно число и не каждый месяц в этот день.
+                    "месяц" | "месяца" => return (!self.before(i).starts_with("числ")).then(|| hit(i, j + 1, Often::Month, ""))?,
                     "год" | "года" => return hit(i, j + 1, Often::Year, ""),
                     _ => {}
                 }
                 if let Some((j, days)) = self.weekdays(j, &ON_DAY) {
                     return week(j, days);
+                }
+                // «каждый второй вторник» — через неделю; «каждый второй вторник месяца» пока не умеем.
+                if let Some((j, day)) = self.one(j, &["второй", "вторую", "второе"]).then(|| self.weekday(j + 1, &ON_DAY)).flatten() {
+                    return (self.w(j) != "месяца").then(|| hit(i, j, Often::Weeks { n: 14, day }, ""))?;
                 }
                 if let Some((j, days)) = self.period(j).filter(|_| self.count(j).is_some()) {
                     return match done(j) {
@@ -860,7 +926,11 @@ impl Scan<'_> {
                     "год" => Often::Year,
                     _ => {
                         let (k, days) = self.period(j).filter(|_| self.count(j).is_some())?;
-                        return hit(from, k, Often::Rule(Rule::Days { n: n(days)? }), "");
+                        let n = n(days)?;
+                        return match done(k) {
+                            Some(k) => hit(from, k, Often::Rule(Rule::After { n }), ""),
+                            None => hit(from, k, Often::Rule(Rule::Days { n }), ""),
+                        };
                     }
                 };
                 hit(from, j + 1, found, "")
@@ -984,8 +1054,11 @@ impl Scan<'_> {
 }
 
 /// Как часто: готовое правило или «раз в неделю», которому день подскажет дата.
+#[derive(Clone)]
 enum Often {
     Rule(Rule),
+    /// Раз в `n` дней, начиная с ближайшего такого дня недели: «раз в две недели по понедельникам».
+    Weeks { n: u16, day: u8 },
     Week,
     Month,
     Year,
@@ -995,6 +1068,7 @@ impl Often {
     fn rule(self, day: Date) -> Rule {
         match self {
             Often::Rule(r) => r,
+            Often::Weeks { n, .. } => Rule::Days { n },
             Often::Week => Rule::Week { days: vec![words::weekday(day)] },
             Often::Month => Rule::Month { days: vec![day.day() as u8] },
             Often::Year => Rule::Year { month: day.month() as u8, day: day.day() as u8 },
@@ -1021,16 +1095,22 @@ pub fn read(src: &str, ctx: Ctx) -> Read {
     // Повтор — раньше дат: в «каждый вторник» день недели — его часть. «Еженедельно по вторникам» — одно правило, а не два.
     let mut often = s.pick(What::Repeat, |s, i| s.often(i));
     if let Some(first) = often.take() {
-        let vague = |o: &Often| !matches!(o, Often::Rule(_));
-        let second = s.pick(What::Repeat, |s, i| s.often(i).filter(|h| vague(&first) || vague(&h.value)));
-        often = Some(match second {
-            Some(second) if vague(&first) => second,
-            _ => first,
+        let vague = |o: &Often| matches!(o, Often::Week | Often::Month | Often::Year);
+        let both = |a: &Often, b: &Often| match (a, b) {
+            (Often::Rule(Rule::Days { n }), Often::Rule(Rule::Week { days })) if n % 7 == 0 && days.len() == 1 => Some(Often::Weeks { n: *n, day: days[0] }),
+            _ => None,
+        };
+        let joined = |a: &Often, b: &Often| both(a, b).or_else(|| both(b, a)).or_else(|| vague(a).then(|| b.clone())).or_else(|| vague(b).then(|| a.clone()));
+        let second = s.pick(What::Repeat, |s, i| {
+            let h = s.often(i)?;
+            let value = joined(&first, &h.value)?;
+            Some(Hit { value, from: h.from, to: h.to, label: h.label })
         });
+        often = Some(second.unwrap_or(first));
     }
 
     // Время, пояс и длительность.
-    s.several();
+    s.several(|s, i| s.time(i));
     if let Some((time, dur)) = s.pick(What::Time, |s, i| s.time(i)) {
         (out.time, out.dur) = (Some(time), dur);
         out.zone = s.pick(What::Zone, |s, i| s.zone(i));
@@ -1039,12 +1119,12 @@ pub fn read(src: &str, ctx: Ctx) -> Read {
         (out.time, out.day) = (Some(Hm::new((at % 1440) as u16)), Some(add_days(today, (at / 1440) as i32)));
     }
     if out.dur.is_none() {
-        out.dur = s.pick(What::Dur, |s, i| s.dur(i));
+        out.dur = s.pick(What::Dur, |s, i| s.dur(i).or_else(|| s.last(i).filter(|_| out.time.is_some())));
     }
 
     // День.
     if let Some(often) = often {
-        let vague = !matches!(often, Often::Rule(_));
+        let vague = matches!(often, Often::Week | Often::Month | Often::Year);
         let mut from = s.pick(What::Day, |s, i| s.start(i));
         if let (None, Some(day)) = (from, s.pick(What::Day, |s, i| s.when(i))) {
             from = Some(day);
@@ -1057,19 +1137,36 @@ pub fn read(src: &str, ctx: Ctx) -> Read {
             }
         }
         // Пишут на будущей странице — повтор начинается с неё, а не с сегодняшнего дня.
-        let base = from.unwrap_or_else(|| ctx.page.map_or(today, |p| p.max(today)));
+        let mut base = from.unwrap_or_else(|| ctx.page.map_or(today, |p| p.max(today)));
+        if let Often::Weeks { day, .. } = often {
+            base = (0..7).map(|n| add_days(base, n)).find(|d| words::weekday(*d) == day).unwrap_or(base);
+        }
         if let Some(rule) = often.rule(base).clean() {
             // Високосный день бывает раз в четыре года, а в обычный год повтор встаёт на 28-е.
             let base = if rule == (Rule::Year { month: 2, day: 29 }) { today } else { base };
             out.day = rule.first(base);
-            merge(&mut s.parts, rule.label());
+            merge(&mut s.parts, What::Repeat, rule.label());
             out.repeat = Some(rule);
         }
     } else if out.day.is_none() {
         if let Some((a, b)) = s.pick(What::Day, |s, i| s.days(i)) {
             (out.day, out.until, out.kind) = (Some(a), Some(b), Some(Kind::Event));
         } else {
+            s.several(|s, i| s.when(i));
             out.day = s.pick(What::Day, |s, i| s.when(i));
+            // «28.12 командировка на 3 дня»; «взять машину на 3 дня» — просто слова.
+            if let Some(a) = out.day {
+                let long = |s: &Scan, i: usize| {
+                    let (j, n) = (s.w(i) == "на" && !s.asked(i)).then(|| s.period(i + 1)).flatten().filter(|(_, n)| (2..=366).contains(n))?;
+                    s.count(i + 1)?;
+                    let b = add_days(a, n as i32 - 1);
+                    hit(i, j, b, words::range(a, b, today))
+                };
+                if let Some(b) = s.pick(What::Day, long) {
+                    (out.until, out.kind) = (Some(b), Some(Kind::Event));
+                    merge(&mut s.parts, What::Day, words::range(a, b, today));
+                }
+            }
         }
     }
 
@@ -1088,9 +1185,9 @@ pub fn read(src: &str, ctx: Ctx) -> Read {
     out
 }
 
-/// Правило, сказанное в двух местах, — одно понятое: «еженедельно по вторникам».
-fn merge(parts: &mut Vec<Part>, label: String) {
-    let words = parts.iter().filter(|p| p.what == What::Repeat).flat_map(|p| p.words.clone()).collect();
-    parts.retain(|p| p.what != What::Repeat);
-    parts.push(Part { what: What::Repeat, label, words, why: None });
+/// Сказанное в двух местах — одно понятое: «еженедельно по вторникам», «28.12 командировка на 3 дня».
+fn merge(parts: &mut Vec<Part>, what: What, label: String) {
+    let words = parts.iter().filter(|p| p.what == what).flat_map(|p| p.words.clone()).collect();
+    parts.retain(|p| p.what != what);
+    parts.push(Part { what, label, words, why: None });
 }

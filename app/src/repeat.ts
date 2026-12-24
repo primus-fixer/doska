@@ -40,6 +40,8 @@ export function ruleText(r: Rule): string {
     case 'last':
       return 'в последний день месяца';
     case 'week':
+      if (r.days.length === 7) return 'каждый день';
+      if (r.days.length === 6) return `каждый день, кроме ${SHORT.find((_, i) => !r.days.includes(i + 1))}`;
       return r.days.length === 1 ? EVERY[r.days[0] - 1] : `по ${list(r.days.map((d) => SHORT[d - 1]))}`;
     case 'month':
       return `каждое ${list(r.days.map((d) => `${d}-е`))}`;

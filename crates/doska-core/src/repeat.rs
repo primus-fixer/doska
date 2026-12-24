@@ -5,7 +5,7 @@
 
 use crate::book::day_kind;
 use crate::clock::{add_days, days_between};
-use crate::words::{list, plural, weekday, MONTHS, SHORT};
+use crate::words::{list, plural, weekday, FROM_DAY, MONTHS, SHORT};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +112,12 @@ impl Rule {
                 [6, 7] => "по выходным".into(),
                 [d] => EVERY[*d as usize - 1].into(),
                 [a, b] => format!("по {} и {}", ON[*a as usize - 1], ON[*b as usize - 1]),
+                // «По будням» — по производственному календарю, а здесь и праздничный понедельник — понедельник.
+                [1, 2, 3, 4, 5] => "с понедельника по пятницу".into(),
+                six if six.len() == 6 => {
+                    let free = (1..=7).find(|d| !six.contains(d)).unwrap_or(7);
+                    format!("каждый день, кроме {}", FROM_DAY[free as usize - 1])
+                }
                 many => format!("по {}", list(&many.iter().map(|d| SHORT[*d as usize - 1].into()).collect::<Vec<_>>())),
             },
             Rule::Month { days } => format!("каждое {}", list(&days.iter().map(|d| format!("{d}-е")).collect::<Vec<_>>())),
@@ -225,6 +231,8 @@ mod tests {
             (Rule::Week { days: vec![2, 4] }, "по вторникам и четвергам"),
             (Rule::Week { days: vec![1, 3, 5] }, "по пн, ср и пт"),
             (Rule::Week { days: vec![6, 7] }, "по выходным"),
+            (Rule::Week { days: (1..=5).collect() }, "с понедельника по пятницу"),
+            (Rule::Week { days: (1..=6).collect() }, "каждый день, кроме воскресенья"),
             (Rule::Month { days: vec![5] }, "каждое 5-е"),
             (Rule::Month { days: vec![5, 20] }, "каждое 5-е и 20-е"),
             (Rule::Year { month: 12, day: 25 }, "каждый год 25\u{a0}декабря"),
