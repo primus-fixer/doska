@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ContextMenu, KeysSheet, LockScreen, PinFlow, UpdateNotice, keyHint, openMenu, overlayOpen, store, stored, typing, useAndroidBack, useKeys, type KeyGroup, type MenuItem, type PinMode } from '@primus-fixer/kit/ui';
+import { api, LOCKED, message, type Line, type LockStatus } from './api';
+import * as book from './book';
+import { add, type Day } from './dates';
+import { DeskContext, useDesk, type Desk, type Tab } from './desk';
+import { watchKeyboard } from './fit';
+import { applyLook, loadPrefs, type LookPrefs } from './looks';
+import { useGestures, type GestureOptions } from './page/gestures';
+import { Tray } from './page/Tray';
+import DayScreen from './screens/Day';
+import MonthScreen from './screens/Month';
+import Settings from './screens/Settings';
+import SomedayScreen from './screens/Someday';
+import WeekScreen from './screens/Week';
+import { CardSheet } from './sheets/Card';
+import { JumpSheet, PickSheet } from './sheets/Days';
+import { LeftSheet } from './sheets/Left';
+import { Icon, NAME, NAME_ACC } from './ui';
+
+/** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. */
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'day', label: 'Сегодня', icon: 'day' },
+  { id: 'week', label: 'Неделя', icon: 'week' },
+  { id: 'month', label: 'Месяц', icon: 'month' },
+  { id: 'someday', label: 'Когда-нибудь', icon: 'someday' },
+  { id: 'settings', label: 'Настройки', icon: 'settings' },
+];
+
+const KEYS: KeyGroup[] = [
+  {
+    title: 'Страницы',
+    rows: [
+      [keyHint('←', '→'), 'Соседний день, неделя или месяц'],
+      [keyHint('T'), 'Сегодня'],
+      [keyHint('W'), 'Неделя'],
+      [keyHint('M'), 'Месяц'],
+    ],
+  },
+  {
+    title: 'Строки',
+    rows: [
+      [keyHint('N'), 'Новая строка'],
+      [keyHint('Enter'), 'Следующая строка'],
+      [keyHint('↑', '↓'), 'Соседняя строка, пока пишете'],
+      [keyHint('Esc'), 'Закончить писать'],
+      [keyHint('Ctrl+Z'), 'Вернуть, как было'],
+      [keyHint('Shift+F10'), 'Меню строки, как по правой кнопке мыши'],
+    ],
+  },
+  { title: 'Ещё', rows: [[keyHint('?'), 'Эта подсказка']] },
+];
+
+function useWide(): boolean {
+  const query = '(min-width: 900px)';
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
+/** Меню строки: правая кнопка мыши или долгое нажатие. */
+function lineMenu(desk: Desk, l: Line, day: Day | null): MenuItem[] {
+  if (l.moved) {
+    const { to } = l.moved;
+    return [
+      { label: 'Открыть, где оно теперь', icon: 'arrow', run: () => (to ? desk.openDay(to) : desk.go('someday')) },
+      'sep',
+      { label: 'Убрать след', icon: 'trash', danger: true, run: () => day && desk.untrace(l.id, day) },
+    ];
+  }
+  const { today } = desk;
+  const tomorrow = add(today, 1);
+  const task = l.kind === 'task';
+  const when = (on: boolean, item: MenuItem): MenuItem[] => (on ? [item] : []);
+  return [
+    { label: 'Подробнее', icon: 'lines', run: () => desk.openSheet({ type: 'card', id: l.id }) },
+    ...when(task, { label: l.state ? 'Вернуть в дела' : 'Сделано', icon: 'check', run: () => desk.toggle(l.id) }),
+    ...when(task && !l.state, { label: 'Вычеркнуть', icon: 'x', run: () => desk.mark(l.id, 'dropped', 'Вычеркнуто') }),
+    ...when(task && !!l.day, { label: l.top ? 'Убрать из главных' : 'Главное', icon: 'star', run: () => desk.star(l.id, !l.top) }),
+    { label: l.ink === 'own' ? 'Сделать рабочим' : 'Сделать личным', icon: 'pen', run: () => void desk.run(() => api.lineChange(l.id, { ink: l.ink === 'own' ? 'work' : 'own' }, null)) },
+    'sep',
+    ...when(l.day !== today, { label: 'На сегодня', icon: 'day', run: () => desk.put(l.id, today) }),
+    ...when(l.day !== tomorrow, { label: 'На завтра', icon: 'arrow', run: () => desk.put(l.id, tomorrow) }),
+    { label: 'На день…', icon: 'calendar', run: () => desk.pickDay(l.id) },
+    ...when(!!l.day && !l.until, { label: 'Когда-нибудь', icon: 'someday', run: () => desk.put(l.id, null) }),
+    'sep',
+    { label: 'Удалить', icon: 'trash', danger: true, run: () => desk.remove(l.id) },
+  ];
+}
+
+export default function App() {
+  // Вход по PIN-коду: состояние, экран входа поверх всего, экраны «задать/сменить PIN».
+  const [lock, setLock] = useState<LockStatus | null>(null);
+  const [locked, setLocked] = useState(false);
+  const lockedRef = useRef(false);
+  const [lockKey, setLockKey] = useState(0);
+  const [pinFlow, setPinFlow] = useState<PinMode | null>(null);
+  const [ready, setReady] = useState(false);
+  const [prefs, setPrefsState] = useState<LookPrefs>(loadPrefs);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => applyLook(loadPrefs()));
+  const [strike, setStrikeState] = useState(() => stored('doska.strike', '1') !== '0');
+  const wide = useWide();
+  const screen = useRef<HTMLDivElement>(null);
+
+  const setPrefs = (p: Partial<LookPrefs>) => {
+    const next = { ...prefs, ...p };
+    setPrefsState(next);
+    setTheme(applyLook(next));
+  };
+  // «Как в системе»: система сменила тему — страница тоже.
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => setTheme(applyLook(prefs));
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [prefs]);
+
+  useEffect(watchKeyboard, []);
+
+  /** Экран входа — только если его ещё нет на экране (он сам спросит отпечаток). */
+  const showLock = useCallback(() => {
+    if (lockedRef.current) return;
+    lockedRef.current = true;
+    setLockKey((k) => k + 1);
+    setLocked(true);
+  }, []);
+  const goLocked = useCallback(() => {
+    api.lockStatus().then(
+      (st) => {
+        setLock(st);
+        if (st.locked) showLock();
+      },
+      () => showLock(),
+    );
+  }, [showLock]);
+
+  // Ответ «locked» от любой команды — не сообщение, а экран входа.
+  const sayRef = useRef<(t: string) => void>(() => undefined);
+  const fail = useCallback((e: unknown) => (message(e) === LOCKED ? goLocked() : sayRef.current(message(e))), [goLocked]);
+  const desk = useDesk(wide, fail);
+  const say = useCallback((text: string) => (text === LOCKED ? goLocked() : sayRef.current(text)), [goLocked]);
+  sayRef.current = desk.say;
+  const live = useRef(desk);
+  live.current = desk;
+
+  useEffect(() => {
+    book.setComplain(fail);
+  }, [fail]);
+
+  // Сначала — вход: с PIN-кодом данные приходят только после него.
+  useEffect(() => {
+    api.lockStatus().then(
+      (st) => {
+        setLock(st);
+        if (st.notice) sayRef.current(st.notice);
+        if (st.locked) showLock();
+        else setReady(true);
+      },
+      () => setReady(true),
+    );
+    // Свернули — приложение считает время в фоне; вернулись через 5 минут — экран входа.
+    const onVisible = () => {
+      const visible = document.visibilityState === 'visible';
+      if (!visible) live.current.commit();
+      api.appVisible(visible).then(
+        (st) => {
+          setLock(st);
+          if (!visible) return;
+          if (st.locked) goLocked();
+          else void book.reload().then(() => live.current.wake());
+        },
+        () => undefined,
+      );
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const unlisten = api.onLocked(goLocked).catch(() => () => undefined);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      unlisten.then((f) => f());
+    };
+  }, [showLock, goLocked]);
+
+  // Страницы — как только вошли.
+  useEffect(() => {
+    if (ready) void book.reload();
+  }, [ready]);
+
+  // Обмен по Wi-Fi и через облако идёт в фоне: пришло новое — перечитать.
+  useEffect(() => {
+    const lan = api.onLan((e) => (e.received > 0 || e.paired) && void book.reload()).catch(() => () => undefined);
+    const cloud = api.onCloud((e) => !e.running && e.received > 0 && void book.reload()).catch(() => () => undefined);
+    return () => {
+      lan.then((f) => f());
+      cloud.then((f) => f());
+    };
+  }, []);
+
+  // Часы: который час (опоздания, шкала) и не наступил ли новый день.
+  const next = desk.now?.next;
+  useEffect(() => {
+    if (!ready || locked) return;
+    const every = window.setInterval(() => void book.tick(), 30_000);
+    const midnight = next && next < 3600 ? window.setTimeout(() => void book.tick(), next * 1000 + 300) : undefined;
+    return () => {
+      window.clearInterval(every);
+      window.clearTimeout(midnight);
+    };
+  }, [ready, locked, next]);
+
+  const onUnlocked = useCallback((st: LockStatus) => {
+    setLock(st);
+    lockedRef.current = false;
+    setLocked(false);
+    setReady(true);
+    void book.reload().then(() => live.current.wake());
+    if (st.recovery) setPinFlow('reset');
+  }, []);
+
+  const security = useMemo(
+    () => ({
+      lock,
+      onPin: (m: PinMode) => setPinFlow(m),
+      onBio: (on: boolean) => {
+        api
+          .bioSet(on)
+          .then((st) => {
+            setLock(st);
+            say(st.error ?? (on ? 'Вход по отпечатку включён' : 'Вход по отпечатку выключен'));
+          })
+          .catch(fail);
+      },
+      onLockNow: () => {
+        api
+          .lockNow()
+          .then((st) => {
+            setLock(st);
+            if (st.locked) showLock();
+          })
+          .catch(fail);
+      },
+    }),
+    [lock, say, fail, showLock],
+  );
+
+  const options = useRef<GestureOptions>({ strike, menu: () => undefined });
+  options.current = {
+    strike,
+    menu: (l, day, x, y) => openMenu({ clientX: x, clientY: y }, 'Действия со строкой', lineMenu(live.current, l, day)),
+  };
+  useGestures(screen, live, options);
+
+  // Клавиши — по месту на клавиатуре, а не по букве.
+  const free = !desk.sheet && !locked && !pinFlow;
+  const turn = (n: 1 | -1) => (desk.tab === 'day' ? desk.flip(n) : desk.tab === 'week' || desk.tab === 'month' ? desk.page(n) : false);
+  useKeys(
+    {
+      ArrowLeft: () => turn(-1),
+      ArrowRight: () => turn(1),
+      KeyT: () => desk.go('day'),
+      KeyW: () => desk.go('week'),
+      KeyM: () => desk.go('month'),
+      KeyN: () => {
+        if (desk.tab === 'settings' || desk.tab === 'month') desk.go('day');
+        desk.add(desk.tab === 'day' ? desk.day : desk.tab === 'someday' ? null : desk.today);
+      },
+      'Shift+Slash': () => desk.openSheet({ type: 'keys' }),
+    },
+    free && ready,
+  );
+  useEffect(() => {
+    if (!free) return;
+    const f = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyZ' || typing(e) || overlayOpen()) return;
+      e.preventDefault();
+      void live.current.undo(null);
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [free]);
+
+  // «Назад» на телефоне: закрыть окно, закончить писать, вернуться на сегодня — и только потом свернуть «Доску».
+  const home = desk.tab === 'day' && desk.day === desk.today;
+  useAndroidBack(
+    () => {
+      if (pinFlow) setPinFlow(null);
+      else if (document.querySelector('.ctx-menu')) window.dispatchEvent(new Event('blur'));
+      else if (desk.sheet) desk.closeSheet();
+      else if (desk.edit) desk.commit();
+      else desk.go('day');
+    },
+    !locked && (!!pinFlow || !!desk.sheet || !!desk.edit || !home),
+  );
+
+  const { tab, sheet, drag, toast } = desk;
+  const writing = tab === 'day' || tab === 'week' || tab === 'someday' || (tab === 'month' && !wide);
+  const over = drag?.over;
+  const shelf = over?.end && over.day === null;
+  const item = (t: (typeof TABS)[number], cls: string, size: number) => (
+    <button
+      key={t.id}
+      type="button"
+      className={`${cls}${tab === t.id ? ' on' : ''}${t.id === 'someday' && shelf ? ' hit' : ''}`}
+      data-drop={t.id === 'someday' ? 'someday' : undefined}
+      aria-current={tab === t.id ? 'page' : undefined}
+      onClick={() => desk.go(t.id)}
+    >
+      <Icon name={t.icon} size={size} stroke={tab === t.id && size > 20 ? 2 : 1.75} />
+      <span>{t.label}</span>
+    </button>
+  );
+
+  let body;
+  if (!ready || !desk.today) body = null;
+  else if (tab === 'settings')
+    body = (
+      <Settings
+        prefs={prefs}
+        setPrefs={setPrefs}
+        theme={theme}
+        strike={strike}
+        setStrike={(on) => {
+          store('doska.strike', on ? '1' : '0');
+          setStrikeState(on);
+        }}
+        security={security}
+      />
+    );
+  else if (tab === 'week') body = <WeekScreen />;
+  else if (tab === 'month') body = <MonthScreen />;
+  else if (tab === 'someday') body = <SomedayScreen />;
+  else body = <DayScreen />;
+
+  return (
+    <DeskContext.Provider value={desk}>
+      <div className="screen" ref={screen}>
+        <div className={wide ? 'app wide' : 'app phone'} inert={locked || undefined}>
+          {wide && (
+            <aside className="side" aria-label="Разделы">
+              <p className="wordmark num">{NAME}</p>
+              {TABS.slice(0, 4).map((t) => item(t, 'navitem', 20))}
+              <span className="side-gap" />
+              {item(TABS[4], 'navitem', 20)}
+            </aside>
+          )}
+          <main className={`main${tab === 'settings' ? '' : ' flush'}`}>
+            {body}
+            {ready && desk.today && writing && <Tray />}
+          </main>
+          {!wide && (
+            <nav className="bottomnav" aria-label="Разделы">
+              {TABS.map((t) => item(t, '', 22))}
+            </nav>
+          )}
+        </div>
+        {drag && (
+          <div className={`ghost entry ${drag.line.ink}${over?.end ? ` aside${over.day === null ? ' up' : ''}` : ''}`} style={{ width: drag.w }}>
+            <span className="t">{drag.line.text}</span>
+          </div>
+        )}
+        {!locked && sheet?.type === 'card' && <CardSheet key={sheet.id} id={sheet.id} fresh={sheet.fresh} />}
+        {!locked && sheet?.type === 'pick' && <PickSheet key={sheet.id} id={sheet.id} />}
+        {!locked && sheet?.type === 'jump' && <JumpSheet />}
+        {!locked && sheet?.type === 'left' && <LeftSheet />}
+        {!locked && sheet?.type === 'keys' && <KeysSheet groups={KEYS} onClose={desk.closeSheet} />}
+        {/* «Доступна версия X — Обновить»: проверка при запуске и раз в 6 часов. */}
+        {!locked && <UpdateNotice api={api} />}
+        {locked && lock && <LockScreen key={lockKey} status={lock} api={api} names={{ name: NAME, nameAcc: NAME_ACC }} onUnlocked={onUnlocked} />}
+        {pinFlow && !locked && (
+          <PinFlow
+            api={api}
+            mode={pinFlow}
+            onClose={() => setPinFlow(null)}
+            onDone={(st, text) => {
+              setLock(st);
+              setPinFlow(null);
+              desk.say(text);
+            }}
+          />
+        )}
+        <ContextMenu />
+        {toast && (
+          <div className="toast with-action" role="status">
+            <span>{toast.text}</span>
+            {toast.open && (
+              <button
+                type="button"
+                className="toast-btn"
+                onClick={() => {
+                  desk.hush();
+                  toast.open!();
+                }}
+              >
+                Открыть
+              </button>
+            )}
+            {toast.undo != null && (
+              <button type="button" className="toast-btn" onClick={() => void desk.undo(toast.undo!)}>
+                Вернуть
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </DeskContext.Provider>
+  );
+}

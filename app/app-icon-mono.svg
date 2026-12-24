@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Одноцветный значок: Android красит его сам, когда включены «тематические значки». Размер — как у цветного слоя. -->
+  <g transform="translate(143.4 143.4) scale(0.72)">
+    <path d="M344 740 L296 834 M680 740 L728 834" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round"/>
+    <rect x="240" y="214" width="544" height="484" rx="32" fill="none" stroke="#FFFFFF" stroke-width="52"/>
+    <path d="M332 336 H692 M332 456 H692 M332 576 H520" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round"/>
+    <rect x="186" y="704" width="652" height="52" rx="24" fill="#FFFFFF"/>
+  </g>
+</svg>

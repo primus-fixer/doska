@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Своя донастройка Android-проекта «Доски» — после общей из kit (название, иконки, разрешения сети, запрет копии
+# Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут.
+#
+#   bash scripts/android-patch.sh <gen/android>
+set -euo pipefail
+
+PROJECT="${1:?путь к gen/android}"
+MAIN="$PROJECT/app/src/main"
+MANIFEST="$MAIN/AndroidManifest.xml"
+
+# Страница занимает экран целиком, под строкой состояния и полосой навигации, а такое окно Android под клавиатуру сам не
+# уменьшает. Уменьшаем мы: низ страницы встаёт на верхний край клавиатуры, и полочка с ручками остаётся под рукой.
+# Android до 11 сообщает высоту клавиатуры только с adjustResize.
+if ! grep -q 'android:windowSoftInputMode' "$MANIFEST"; then
+  sed -i '0,/<activity/s//<activity\n            android:windowSoftInputMode="adjustResize"/' "$MANIFEST"
+fi
+
+ACTIVITY=$(find "$MAIN" -name MainActivity.kt | head -1)
+[ -n "$ACTIVITY" ] || { echo "Нет MainActivity.kt — это не проект tauri android init"; exit 1; }
+if ! grep -q 'WindowInsetsCompat' "$ACTIVITY"; then
+  PACKAGE=$(grep -m1 '^package ' "$ACTIVITY")
+  {
+    echo "$PACKAGE"
+    cat <<'KT'
+
+import android.os.Bundle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      view.setPadding(0, 0, 0, keyboard)
+      // Место под клавиатуру и полосу навигации уже отдано — странице о них не говорим, иначе отступ выйдет двойным.
+      if (keyboard == 0) insets
+      else WindowInsetsCompat.Builder(insets)
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
+        .build()
+    }
+  }
+}
+KT
+  } > "$ACTIVITY.new"
+  mv "$ACTIVITY.new" "$ACTIVITY"
+fi
+
+echo "Android-проект донастроен (своё у «Доски»):"
+grep -E "windowSoftInputMode|uses-permission|targetSdk|minSdk" -r "$MANIFEST" "$PROJECT/app/build.gradle.kts" 2>/dev/null || true
+cat "$ACTIVITY"

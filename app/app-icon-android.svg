@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Передний слой значка для Android: тот же предмет без тёмного квадрата — фон задаёт сам Android. Телефон обрезает
+       значок кругом, поэтому предмет меньше: 0,72 от обычного размера. -->
+  <g transform="translate(143.4 143.4) scale(0.72)">
+    <path d="M344 740 L296 834 M680 740 L728 834" stroke="#93A3AD" stroke-width="44" stroke-linecap="round"/>
+    <rect x="212" y="186" width="600" height="540" rx="48" fill="#E7EEF1"/>
+    <rect x="268" y="242" width="488" height="428" rx="18" fill="#3F4F5A"/>
+    <path d="M332 336 H692 M332 456 H692 M332 576 H520" stroke="#B4C2CA" stroke-width="34" stroke-linecap="round"/>
+    <path d="M302 350 C372 308 430 368 520 334 S660 316 722 330" fill="none" stroke="#F2A25C" stroke-width="30" stroke-linecap="round"/>
+    <rect x="560" y="670" width="120" height="44" rx="16" fill="#F2A25C"/>
+    <rect x="186" y="704" width="652" height="52" rx="24" fill="#B4C2CA"/>
+  </g>
+</svg>

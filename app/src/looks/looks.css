@@ -1,0 +1,563 @@
+/* Чем оформления отличаются на вид: бумага, доска, ручки и мелки. Переменные — из файлов рядом. */
+
+/* ---------- Ежедневник ---------- */
+
+.look-paper {
+  --page-star: var(--page-red);
+  --page-halo: var(--page-red);
+  --page-cell: color-mix(in srgb, var(--page-margin) 74%, var(--page-ink3));
+}
+
+/* Красная черта поля. В «Неделе» на компьютере поле — под датой, поэтому черта стоит у края строк. */
+.look-paper .rows::before,
+.look-paper .hours::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  left: calc(var(--gut) - 1px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--page-margin);
+  pointer-events: none;
+}
+
+.look-paper .hours::before {
+  top: -10px;
+  bottom: -12px;
+}
+
+.look-paper .wcell .rows::before {
+  left: 0;
+}
+
+[data-paper='line'] .rows {
+  background: linear-gradient(var(--page-rule) 1px, transparent 1px) 0 var(--ry) / 100% var(--step);
+}
+
+[data-paper='cell'] .rows {
+  background:
+    linear-gradient(var(--page-rule) 1px, transparent 1px) 0 var(--ry) / 100% calc(var(--step) / 2),
+    linear-gradient(90deg, var(--page-rule) 1px, transparent 1px) calc(var(--gut) - 1px) 0 / calc(var(--step) / 2) 100%;
+}
+
+[data-paper='dots'] .rows {
+  background: radial-gradient(circle, color-mix(in srgb, var(--page-rule) 76%, var(--ink)) 1px, transparent 1.5px) calc(var(--gut) - var(--step) / 4) calc(var(--ry) - var(--step) / 4) / calc(var(--step) / 2) calc(var(--step) / 2);
+}
+
+/* В «Неделе» шаг мельче: клетка и точки идут через строку. */
+[data-paper='cell'] .wcell .rows {
+  background-size: 100% var(--step), var(--step) 100%;
+  background-position: 0 var(--ry), 0 0;
+}
+
+[data-paper='dots'] .wcell .rows {
+  background-size: var(--step) var(--step);
+  background-position: calc(var(--step) / -2) calc(var(--ry) - var(--step) / 2);
+}
+
+/* Главное — маркером. */
+
+.look-paper .top .t:not([contenteditable]) {
+  padding: 0 4px;
+  margin: 0 -4px;
+  background: linear-gradient(transparent 26%, var(--page-glow) 26% 76%, transparent 76%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.look-paper .top.is-done .t {
+  background: none;
+}
+
+/* На компьютере ежедневник раскрыт: два листа и сгиб между ними, край стопки. */
+
+.look-paper .app.wide .main.flush {
+  padding: 12px 18px 0 14px;
+}
+
+/* В «Месяце» под листом нет ручек. */
+.look-paper .app.wide .main.flush:has(> .monthpage) {
+  padding-bottom: 14px;
+}
+
+.look-paper .app.wide .page {
+  border-radius: 4px 6px 6px 4px;
+  box-shadow:
+    1px 0 0 var(--page-edge),
+    3px 1px 0 var(--page-bg),
+    4px 1px 0 var(--page-edge),
+    6px 2px 0 var(--page-bg),
+    7px 2px 0 var(--page-edge),
+    0 10px 24px var(--page-shade);
+}
+
+.look-paper .app.wide .page::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 34px);
+  width: 68px;
+  background: linear-gradient(90deg, transparent, var(--page-shade) 48%, var(--page-edge) 50%, var(--page-shade) 52%, transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.look-paper .app.wide .page:not(.spread, .weekpage)::after {
+  display: none;
+}
+
+.look-paper .app.wide .weekpage .datehead {
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+  border-radius: 4px 6px 0 0;
+}
+
+.look-paper .p-body {
+  fill: var(--page-own);
+}
+
+.look-paper .work .p-body {
+  fill: var(--page-work);
+}
+
+.look-paper .p-nib {
+  fill: var(--ink3);
+}
+
+.look-paper .p-grip {
+  fill: var(--ink2);
+}
+
+.look-paper .p-clip {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.look-paper .pen:not(.on) svg {
+  opacity: 0.42;
+}
+
+.look-paper .pen.on svg {
+  transform: translateX(-5px) rotate(-2deg);
+}
+
+/* ---------- Грифельная доска ---------- */
+
+/* Зерно мела — маска. Картинка внутри файла: маскам нужен тот же источник, что у страницы. */
+.look-board {
+  --grain: url(./grain.png);
+  --page-star: var(--page-glow);
+  --page-halo: var(--page-glow);
+  --page-cell: var(--page-margin);
+}
+
+.look-board .page {
+  background:
+    url(./dust.webp) 0 0 / 720px 540px,
+    var(--bg);
+}
+
+.look-board .rows {
+  background: linear-gradient(var(--page-rule) 1px, transparent 1px) 0 var(--ry) / 100% var(--step);
+}
+
+.look-board .rows::before,
+.look-board .hours::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--gut) - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--page-margin);
+}
+
+.look-board .wcell .rows::before {
+  left: 0;
+}
+
+/* Всё, что написано на доске, — мелом: дата, «Сделано», часы, числа, кнопки. Служебные надписи берут тот же
+   почерк; строчные в нём мельче печатных, поэтому они крупнее в --lk раз. Рама, полочка и меню — не доска, там печатный шрифт. */
+[data-byhand] .page {
+  --num: var(--page-font);
+  --lk: calc(1.44 * var(--page-k));
+  --lkt: calc(1.44 * var(--page-kt));
+  --lkh: calc(1.2 * var(--page-fl));
+  font-family: var(--page-font);
+  font-weight: 700;
+}
+
+[data-byhand] .page :is(.btn, .seg button, .chip, .link-btn, .sec, .dn, .dm, .wn, .num, input) {
+  font-family: var(--page-font);
+  font-weight: 700;
+}
+
+/* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
+[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .blank span),
+[data-byhand] .rows::before,
+.look-board .sw-line {
+  -webkit-mask: var(--grain) 0 0 / 192px;
+  mask: var(--grain) 0 0 / 192px;
+}
+
+/* Черта выходит за край текста — маске нужен запас справа. */
+[data-byhand] .ink-layer {
+  margin-right: -14px;
+  padding-right: 14px;
+}
+
+[data-byhand] .page .sec {
+  font-size: calc(27px * var(--page-k));
+  line-height: calc(30px * var(--page-fl));
+}
+
+[data-byhand] .page .btn.small {
+  font-size: calc(21px * var(--page-k));
+}
+
+[data-byhand] .page .seg button {
+  font-size: calc(20px * var(--page-k));
+}
+
+[data-byhand] .page .chip,
+[data-byhand] .page .link-btn {
+  font-size: calc(20px * var(--page-k));
+}
+
+/* Кнопки на доске обведены мелом. */
+[data-byhand] .page .btn {
+  border: 2px solid color-mix(in srgb, var(--ink) 74%, transparent);
+  border-radius: 15px 11px 16px 10px / 11px 15px 10px 16px;
+  background: none;
+}
+
+/* Нажатое и главное — заштриховано: сплошная заливка мелом мешала бы читать надпись. */
+[data-byhand] .page :is(.btn.primary, .seg button.on) {
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 23%, transparent) 0 3px, color-mix(in srgb, var(--ink) 7%, transparent) 3px 8px);
+  color: var(--ink);
+}
+
+[data-byhand] .page .btn.primary {
+  border-color: var(--ink);
+}
+
+[data-byhand] .page .seg button.on {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+[data-byhand] .page .seg {
+  gap: 2px;
+  padding: 2px;
+  border: 2px solid color-mix(in srgb, var(--ink) 60%, transparent);
+  border-radius: 16px 12px 17px 11px / 12px 16px 11px 17px;
+  background: none;
+}
+
+[data-byhand] .page .seg button {
+  border-radius: 12px 9px 13px 8px / 9px 12px 8px 13px;
+}
+
+[data-byhand] .page :is(.icon-btn, .date, .wdh, .extras, .dots-btn, .fold, .time) svg {
+  stroke-width: 2.5;
+}
+
+[data-byhand] .page .extras svg {
+  width: 17px;
+  height: 17px;
+}
+
+[data-byhand] .datehead .date:not(.range) {
+  column-gap: 11px;
+}
+
+[data-byhand] .dn {
+  font-size: calc(54px * var(--page-k));
+  letter-spacing: 0;
+}
+
+[data-byhand] .dm {
+  font-size: calc(27px * var(--page-k));
+  line-height: calc(25px * var(--page-fl));
+}
+
+[data-byhand] .dw {
+  font-size: calc(20px * var(--page-k));
+  line-height: calc(21px * var(--page-fl));
+}
+
+[data-byhand] .date.range {
+  font-size: calc(35px * var(--page-k));
+  letter-spacing: 0;
+}
+
+/* Полоска «Вчера осталось» — рамка от руки. */
+[data-byhand] .strip {
+  border: 2px dashed color-mix(in srgb, var(--page-glow) 80%, transparent);
+  border-radius: 16px 12px 17px 11px / 12px 16px 11px 17px;
+  background: none;
+  font-size: calc(22px * var(--page-k));
+  line-height: calc(24px * var(--page-fl));
+}
+
+[data-byhand] .wdate .wn {
+  font-size: calc(28px * var(--page-k));
+}
+
+[data-byhand] .page .wdate .ww {
+  font-size: calc(19px * var(--page-k));
+}
+
+[data-byhand] .page .wdate .wc {
+  font-size: calc(17px * var(--page-k));
+}
+
+[data-byhand] .wtab .wn {
+  font-size: calc(26px * var(--page-k));
+}
+
+[data-byhand] .wdh .wn {
+  font-size: calc(29px * var(--page-k));
+}
+
+/* Росчерки цифр выходят за ширину надписи, а маска режет по её краю — нужен запас. */
+[data-byhand] .wdh > :is(.wn, .ww, .wc) {
+  padding: 3px 6px;
+  margin: -3px -6px;
+}
+
+[data-byhand] .wdh > .wn {
+  margin-right: 2px;
+}
+
+[data-byhand] .wdh > .wc {
+  margin-right: 0;
+}
+
+[data-byhand] .mday > .num {
+  font-size: calc(23px * var(--page-k));
+}
+
+[data-byhand] .halo {
+  stroke-width: 2.6;
+}
+
+[data-byhand] .hr {
+  border-top-width: 1.5px;
+  border-color: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+[data-byhand] .blk {
+  border: 2px solid var(--ink-of);
+  border-radius: 11px 8px 12px 7px / 8px 11px 7px 12px;
+  background: color-mix(in srgb, var(--ink-of) 10%, transparent);
+  line-height: calc(22px / var(--page-lz));
+}
+
+[data-byhand] .blk.open {
+  border-bottom-style: dashed;
+}
+
+[data-byhand] .blk-time {
+  color: var(--ink);
+}
+
+[data-byhand] .mt.bar {
+  background: color-mix(in srgb, var(--ink-of) 17%, transparent);
+}
+
+/* Лента события — заштрихована мелом. */
+[data-byhand] .ribbon {
+  border: solid var(--ink-of);
+  border-width: 0 2px;
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink-of) 22%, transparent) 0 3px, transparent 3px 8px);
+}
+
+[data-byhand] .ribbon.a {
+  border-top-width: 2px;
+}
+
+[data-byhand] .ribbon.z {
+  border-bottom-width: 2px;
+}
+
+[data-byhand] .ribbon span {
+  line-height: calc(17px / var(--page-lz));
+}
+
+/* Главное — подчёркнуто цветным мелком. */
+
+.look-board .top .t:not([contenteditable]) {
+  text-decoration: underline;
+  text-decoration-color: var(--page-glow);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
+  text-decoration-skip-ink: none;
+}
+
+.look-board .top.is-done .t {
+  text-decoration: none;
+}
+
+/* Рама и полочка с мелками. */
+
+.look-board .app.wide .main.flush {
+  padding: 12px 18px 12px 14px;
+}
+
+.look-board .app.wide .page {
+  border: 7px solid var(--page-edge);
+  border-bottom-width: 4px;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 3px 10px var(--page-shade);
+}
+
+.look-board .app.wide .page.spread .leaf + .leaf,
+.look-board .wcol + .wcol {
+  border-left: 2px solid var(--page-margin);
+}
+
+.look-board .tray {
+  background: var(--page-edge);
+  border-top: 2px solid color-mix(in srgb, var(--page-edge) 70%, #fff);
+}
+
+.look-board .app.wide .tray {
+  border-radius: 0 0 8px 8px;
+}
+
+.look-board .p-body {
+  fill: #fbfaf4;
+}
+
+.look-board .work .p-body {
+  fill: #f3d465;
+}
+
+.look-board .p-clip {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.14);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.look-board .pen svg {
+  filter: drop-shadow(0 1.5px 0 rgba(20, 30, 30, 0.35));
+}
+
+.look-board .pen:not(.on) svg {
+  opacity: 0.6;
+}
+
+.look-board .pen.on svg {
+  transform: translateY(-3px) rotate(-3deg);
+}
+
+/* ---------- Минимализм ---------- */
+
+.look-plain {
+  --lh-css: 21px;
+  --lh: calc(21px * var(--page-lz, 1));
+}
+
+.look-plain :is(.txt, .left .t, .hand) {
+  color: var(--ink);
+}
+
+.look-plain .hand {
+  line-height: 24px;
+}
+
+.look-plain .top .t {
+  font-weight: 600;
+}
+
+.look-plain :is(.is-done, .is-dropped, .gone) .t {
+  color: var(--ink3);
+}
+
+.look-plain .strike {
+  stroke: var(--ink3);
+}
+
+.look-plain .mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+.look-plain .is-done .mark {
+  color: color-mix(in srgb, var(--ink-of) 62%, var(--bg));
+}
+
+.look-plain .page {
+  --gut: 58px;
+}
+
+.look-plain .app.wide .page.spread .leaf + .leaf,
+.look-plain .wcol + .wcol {
+  border-left: 1px solid var(--line);
+}
+
+.look-plain .blk {
+  border: 0;
+  border-radius: 8px;
+  background: var(--ownBg);
+  color: var(--own);
+}
+
+.look-plain .blk.work {
+  background: var(--workBg);
+  color: var(--work);
+}
+
+.look-plain :is(.ribbon, .mt.bar) {
+  background: var(--ownBg);
+  color: var(--own);
+}
+
+.look-plain :is(.ribbon, .mt.bar).work {
+  background: var(--workBg);
+  color: var(--work);
+}
+
+.look-plain .ribbon span {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Сегодняшнее число — плашкой. */
+.look-plain .halo {
+  display: none;
+}
+
+.look-plain .today > .wdate .wn,
+.look-plain .wtab .wn:has(.halo),
+.look-plain .mday.today > .num {
+  padding: 0 7px;
+  margin-inline: -7px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.look-plain .app.wide .weekpage {
+  --gut: 52px;
+  --hk: 0.94;
+  --lh-css: 28px;
+  --lh: 28px;
+}
+
+.look-plain .tray {
+  border-top: 1px solid var(--line);
+}
+
+.look-plain .slip.entry {
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}

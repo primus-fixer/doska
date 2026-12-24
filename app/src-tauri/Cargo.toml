@@ -1,0 +1,41 @@
+[package]
+name = "doska-app"
+description = "Доска — ежедневник: один день — одна страница"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "doska_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+doska-core = { path = "../../crates/doska-core" }
+# Общий модуль kit 0.15.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
+# вход по PIN-коду, обмен по Wi-Fi, облако и резервные копии в приложении, обновления.
+kit-core = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
+kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
+kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1", features = ["backup"] }
+# Обновления: новая версия из выпусков на GitHub — «Доступна версия X — Обновить».
+tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
+# Облако: страница Яндекс ID, где создают пароль приложения, открывается в браузере.
+tauri-plugin-opener = "2"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# Вход по отпечатку.
+tauri-plugin-biometric = "2"
+# QR-код связи по Wi-Fi — камерой телефона.
+tauri-plugin-barcode-scanner = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# Второй запуск открывает уже работающее окно.
+tauri-plugin-single-instance = "2"
+# Папка резервных копий выбирается в окне системы.
+tauri-plugin-dialog = "2"
