@@ -13,6 +13,7 @@ import android.widget.RemoteViews
 import io.github.primusfixer.kit.bg.Bg
 import io.github.primusfixer.kit.bg.BgReceiver
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -22,8 +23,17 @@ abstract class BoardWidget : AppWidgetProvider() {
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = draw(context)
 
-    private fun draw(context: Context) = BgReceiver.run(context, goAsync()) {
-        if (Bg.ready(it)) Day.refresh(it, "edit") else Widgets.blank(it)
+    private fun draw(context: Context) {
+        // После перезагрузки просят обновить все пять подряд: пока первый ещё ждёт очереди, остальные рисуются вместе с ним.
+        if (waiting.getAndSet(true)) return
+        BgReceiver.run(context, goAsync()) {
+            waiting.set(false)
+            if (Bg.ready(it)) Day.refresh(it, "edit") else Widgets.blank(it)
+        }
+    }
+
+    private companion object {
+        val waiting = AtomicBoolean()
     }
 }
 
