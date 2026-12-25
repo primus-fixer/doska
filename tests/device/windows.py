@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 import winreg
 from ctypes import wintypes
 
@@ -172,10 +173,14 @@ class Doska:
         self.connect()
 
     def connect(self):
-        self.browser = until(lambda: self.pw.chromium.connect_over_cdp("http://127.0.0.1:9222"), 40, 1)
-        pages = lambda: [p for c in self.browser.contexts for p in c.pages]  # noqa: E731
-        self.main = until(lambda: next(p for p in pages() if "#quick" not in p.url and p.url.startswith("http")), 30)
-        self.quick = until(lambda: next(p for p in pages() if "#quick" in p.url), 30)
+        targets = lambda: [t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3).read()) if t["type"] == "page"]  # noqa: E731
+        if len(until(lambda: len(targets()) > 1 and targets(), 40, 1) or []) < 2:
+            print("  экраны:", until(targets, 1))
+        self.browser = self.pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        pages = [p for c in self.browser.contexts for p in c.pages]
+        print("  экраны:", [p.url for p in pages])
+        self.quick = next(p for p in pages if "#quick" in p.url)
+        self.main = next(p for p in pages if p is not self.quick)
         self.main.wait_for_selector(".datehead", state="attached", timeout=30000)
 
     def call(self, command, page=None, **args):

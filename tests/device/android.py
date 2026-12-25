@@ -115,8 +115,10 @@ def tap(what, secs=15):
 
 
 def home():
-    sh("input keyevent KEYCODE_HOME")
-    time.sleep(1)
+    """Первая страница главного экрана: первое нажатие открывает его, второе — возвращает на неё."""
+    for _ in range(2):
+        sh("input keyevent KEYCODE_HOME")
+        time.sleep(1.2)
 
 
 def shade(open_=True):
@@ -285,18 +287,227 @@ def main(apk):
     home()
     pages(3, "04-виджеты")
     print("  процессы:", sh(f"ps -A -o PID,RSS,NAME | grep {APP}").strip().replace("\n", " | "))
-    print("\n".join(log("KitBg|AndroidRuntime|doska")[-40:]))
-    return page
+    marks(page)
+    reminders(page, parcel)
+    share(page)
+    clocks(page)
+    looks(page)
+    pin(page)
+    reboot(page)
+    update(page, apk)
+    resize()
+
+
+def marks(page):
+    step("Отметка в виджете (16)")
+    tree = next(x["id"] for x in page.lines() if x["text"] == "Купить ёлку")
+    check("в виджете «День» есть дело", seek("Отметить: Купить ёлку"))
+    tap("Отметить: Купить ёлку", 5)
+    check("нажали на кружок — отмечено", until(lambda: page.line(tree)["state"] == "done", 10), page.line(tree))
+    check("и виджет перерисован", until(lambda: find("Снять отметку: Купить ёлку"), 10))
+    check("открытая «Доска» узнала сама", until(lambda: page.js("[...document.querySelectorAll('.entry.is-done .t')].some(e => e.textContent === 'Купить ёлку')"), 10))
+    shot("05-отмечено")
+    tap("Снять отметку: Купить ёлку", 5)
+    check("нажали ещё раз — снято", until(lambda: page.line(tree)["state"] is None, 10), page.line(tree))
+    tap("25 декабря, пятница", 5)
+    check("нажали на дату — открылась «Доска»", until(lambda: APP in front(), 10), front())
+    home()
+
+
+def reminders(page, parcel):
+    step("Напоминание")
+    check("будильники стоят: 16:00 и завтра 15:00", until(lambda: [a[5:16] for a in alarms()] == ["12-25 16:00", "12-26 15:00"], 5), alarms())
+    sh(f"am kill {APP}")
+    sh("dumpsys battery unplug; dumpsys deviceidle force-idle")
+    set_time("2026-12-25 15:59:45")
+    got = until(lambda: notices().get(parcel), 60)
+    print("  пришло:", now(), got)
+    check("пришло в срок, пока телефон спит, а «Доска» закрыта", got == ("Забрать посылку", "Сегодня в 16:00. Пункт выдачи на углу") and now() < "2026-12-25 16:00:20", (got, now()))
+    sh("dumpsys deviceidle unforce; dumpsys battery reset")
+    shade()
+    shot("06-напоминание")
+    launch_quietly(page)
+    shade()
+    check("кнопка «Сделано» есть", tap("Сделано", 8))
+    check("«Сделано» — без открытия «Доски»", until(lambda: page.line(parcel)["state"] == "done", 10), page.line(parcel))
+    time.sleep(1)
+    shot("07-сделано")
+    n = notices()
+    check("вместо него — ответ с «Вернуть»", parcel not in n and n.get("said", ("",))[0] == "Сделано", n)
+    tap("Вернуть", 6)
+    check("«Вернуть» снимает отметку", until(lambda: page.line(parcel)["state"] is None, 10))
+    check("и возвращает напоминание", until(lambda: parcel in notices(), 6), notices())
+    tap("Через час", 6)
+    check("«Через час» — новый будильник", until(lambda: any(a[11:16] in ("17:00", "17:01") for a in alarms()), 8), alarms())
+    print("  ответ:", notices().get("said"))
+    shade(False)
+    page.call("reminders_set", change={"prefs": {"on": True, "morning": "08:00", "evening": "21:00", "open": False}})
+    time.sleep(1.5)
+    set_time("2026-12-25 20:59:50")
+    got = until(lambda: notices().get("evening"), 40)
+    check("вечером — что осталось", got and got[0].replace("\xa0", " ").startswith("Осталось"), got)
+    shade()
+    shot("08-вечер")
+    shade(False)
+
+
+def share(page):
+    step("«Поделиться» и быстрый ввод")
+    sh("am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'Как_утеплить_окна' --es android.intent.extra.TEXT 'https://example.com/okna' -n {}/io.github.primusfixer.doska.day.QuickActivity".format(APP))
+    time.sleep(3)
+    shot("09-поделиться")
+    check("окошко открылось с названием", find("Как_утеплить_окна"), screen())
+    tap("Записать", 6)
+    line = until(lambda: next((x for x in page.lines() if x["text"] == "Как_утеплить_окна"), None), 10)
+    check("дело записано, ссылка — в заметке", line and line["note"] == "https://example.com/okna", line)
+    home()
+    check("в виджете есть строка «Новое дело»", seek("Писать: рабочее"))
+    tap("Писать: рабочее", 6)
+    time.sleep(2.5)
+    shot("10-быстрый-ввод")
+    sh("am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'послезавтра_в_15_созвон' -n {}/io.github.primusfixer.doska.day.QuickActivity".format(APP).replace("_", " ").replace("'послезавтра в 15 созвон'", "'послезавтра\\ в\\ 15\\ созвон'"))
+    time.sleep(2.5)
+    shot("11-понято")
+    check("понятое видно", find("15:00"), screen())
+    tap("Записать", 6)
+    day = add(page.today(), 2)
+    check("дело ушло на послезавтра", until(lambda: any(x["text"] == "созвон" and x["time"] == "15:00" for x in page.lines(day)), 10), page.lines(day))
+    home()
+
+
+def clocks(page):
+    step("Часы, пояс, полночь (15, 17)")
+    was = [a for a in alarms() if a[11:16] == "15:00"]
+    sh("cmd alarm set-timezone Asia/Yekaterinburg")
+    time.sleep(3)
+    check("в другом поясе 15:00 осталось 15:00", [a for a in alarms() if a[11:16] == "15:00"] == was and was, (was, alarms()))
+    sh("cmd alarm set-timezone Europe/Moscow")
+    time.sleep(2)
+    set_time("2026-12-25 23:59:48")
+    home()
+    check("после полуночи виджет показывает новый день", until(lambda: seek("26 декабря, суббота"), 60, 3))
+    print("  перешёл:", now())
+    shot("12-новый-день")
+    set_time("2026-12-26 07:59:50")
+    got = until(lambda: notices().get("morning"), 40)
+    print("  утром:", got)
+    check("утром — что на сегодня и что осталось", got and "Вчера осталось" in got[1], got)
+    shade()
+    shot("13-утро")
+    tap("Всё на сегодня", 6)
+    check("«Всё на сегодня» переносит", until(lambda: page.call("now", zone=None)["left"] == 0, 10), page.call("now", zone=None))
+    shade(False)
+
+
+def looks(page):
+    step("Оформления и темы (20)")
+    for look, paper in [("paper", "line"), ("board", "line"), ("plain", "line")]:
+        page.js(f"localStorage.setItem('doska.look', '{look}'); localStorage.setItem('doska.paper', '{paper}'); localStorage.setItem('doska.mode', 'system'); location.reload()")
+        time.sleep(3)
+        page.connect()
+        for night in ["no", "yes"]:
+            sh(f"cmd uimode night {night}")
+            time.sleep(2)
+            pages(3, f"14-{look}-{'тёмная' if night == 'yes' else 'светлая'}")
+    sh("cmd uimode night no")
+
+
+def pin(page):
+    step("PIN-код (18)")
+    page.call("pin_set", code="2580", current=None)
+    check("текст пропал из виджета сразу", until(lambda: seek("Текст скрыт PIN-кодом"), 12, 1))
+    shot("15-pin")
+    check("и дел в нём не осталось", not find("Отметить:"), screen())
+    page.call("pin_off", current="2580")
+    check("PIN-код сняли — текст вернулся", until(lambda: seek("Отметить:"), 12, 1))
+
+
+def reboot(page):
+    step("Перезагрузка (14)")
+    was = alarms()
+    adb("reboot")
+    time.sleep(5)
+    subprocess.run(["adb", "wait-for-device", "shell", 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'], timeout=300)
+    sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    set_time(sh("date +'%Y-%m-%d %H:%M:%S'").strip())
+    check("будильники на месте без открытия «Доски»", until(lambda: alarms() == was and was, 90, 2), (was, alarms()))
+    check("окно «Доски» при этом не запускалось", not sh(f"pidof {APP}").strip(), sh(f"ps -A | grep {APP}"))
+    home()
+    check("виджеты на месте", until(lambda: seek("Отметить:"), 30, 2))
+    pages(3, "16-перезагрузка")
+
+
+def update(page, apk):
+    step("Обновление «Доски»")
+    was = alarms()
+    print(" ", adb("install", "-r", apk, timeout=300).strip())
+    check("будильники после обновления — сами", until(lambda: alarms() == was and was, 40, 1), (was, alarms()))
+
+
+def resize():
+    step("Размер виджета (19)")
+    home()
+    if not seek("Отметить:"):
+        return check("виджет «День» на экране", False)
+    count = lambda: len([n for n in screen() if n.desc.startswith(("Отметить:", "Снять отметку:"))])  # noqa: E731
+    was = count()
+    host = [n for n in screen() if n.cls.endswith("AppWidgetHostView") or "widget" in n.cls.lower()]
+    print("  виджеты:", host)
+    row = find("Отметить:")
+    boxes = [n for n in host if n.box[0] <= row.middle[0] <= n.box[2] and n.box[1] <= row.middle[1] <= n.box[3]]
+    if not boxes:
+        return check("рамка виджета нашлась", False, host)
+    a, b, c, d = boxes[-1].box
+    x = (a + c) // 2
+    sh(f"input swipe {x} {d - 60} {x} {d - 60} 1200")
+    time.sleep(1)
+    shot("17-рамка")
+    sh(f"input swipe {x} {d} {x} {b + (d - b) // 2} 1200")
+    time.sleep(2)
+    home()
+    seek("25 декабря" if find("25 декабря") else "26 декабря")
+    shot("18-сжат")
+    print("  дел в виджете было", was, "стало", count())
+    check("сжали — строк меньше", 0 < count() < was, (was, count()))
+
+
+def front():
+    return re.search(r"topResumedActivity=.*", sh("dumpsys activity activities")).group(0)
+
+
+def launch_quietly(page):
+    """Открывает «Доску» и прячет: проверке нужен её экран, а человек смотрит на шторку."""
+    launch(page)
+    home()
+
+
+def seek(what):
+    """Находит на страницах главного экрана: слева направо."""
+    n = find(what)
+    if n:
+        return n
+    home()
+    for _ in range(4):
+        n = find(what)
+        if n:
+            return n
+        turn()
+    return None
+
+
+def turn():
+    """Следующая страница главного экрана."""
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    sh(f"input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 400")
+    time.sleep(1.2)
 
 
 def pages(count, name):
     """Снимки страниц главного экрана слева направо; остаётся на первой."""
-    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
-    for i in range(count):
-        time.sleep(0.8)
-        shot(f"{name}-{i + 1}")
-        sh(f"input swipe {w - 80} {h // 2} 80 {h // 2} 250")
     home()
+    for i in range(count):
+        shot(f"{name}-{i + 1}")
+        turn()
     home()
 
 
