@@ -6,7 +6,7 @@ import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import { amountOf, amountText, isDone } from './habits';
 import type { StrikeApi } from './page/Strike';
-import { eachPhoto } from './photos';
+import type { Shots } from './photos';
 
 export type Tab = 'day' | 'week' | 'month' | 'someday' | 'search' | 'settings';
 /** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
@@ -488,23 +488,33 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       );
     },
     /** Снимки к строке: «Вернуть» убирает сразу все. */
-    async addPhotos(id: string, files: File[]) {
+    async addPhotos(id: string, got: Promise<Shots>) {
       const key = `photos-${id}-${Date.now()}`;
       let undo: number | null = null;
-      const [n, bad] = await eachPhoto(files, async (p) => {
-        undo = (await book.act(() => api.photoAdd(id, p, key))).undo;
-      });
-      if (!n) return void (bad && fail(bad));
-      const text = files.length > 1 ? `Добавлено фото: ${n}` : 'Фото добавлено';
-      say({ text: bad ? `${text}. ${message(bad)}` : text, undo });
+      let n = 0;
+      let why = '';
+      try {
+        const shots = await got;
+        why = shots.why;
+        for (const p of shots.photos) {
+          undo = (await book.act(() => api.photoAdd(id, p, key))).undo;
+          n++;
+        }
+      } catch (e) {
+        why = message(e);
+      }
+      // Прикреплённое возвращается и тогда, когда со следующим не вышло.
+      const text = [n > 1 ? `Добавлено фото: ${n}` : n ? 'Фото добавлено' : '', why].filter(Boolean).join('. ');
+      if (text) say({ text, undo });
     },
     /** Снимок сам по себе — новая заметка на этой странице: подпись пишут сразу. */
-    async photoLine(to: Day | null, files: File[]) {
-      if (!files.length) return;
+    async photoLine(to: Day | null, got: Promise<Shots>) {
+      const shots = await got;
+      if (!shots.photos.length) return void (shots.why && say(shots.why));
       desk.commit();
       const line = blank({ day: to, ink: pen, kind: 'note' });
       if (!(await desk.run(() => api.lineAdd(asNew(line, 'Фото', null), `photos-${line.id}`)))) return;
-      await desk.addPhotos(line.id, files);
+      await desk.addPhotos(line.id, got);
       const made = book.find(line.id);
       if (made) desk.open(made, to);
     },

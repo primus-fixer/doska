@@ -10,7 +10,7 @@ import { outsideStyle } from './looks/outside';
 import { useGestures, type GestureOptions } from './page/gestures';
 import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
-import { imagesOf, pasted, pickPhotos } from './photos';
+import { imagesOf, pasted, pickShots, shotsOf } from './photos';
 import DayScreen from './screens/Day';
 import MonthScreen from './screens/Month';
 import SearchScreen from './screens/Search';
@@ -99,7 +99,7 @@ function lineMenu(desk: Desk, l: Line, day: Day | null): MenuItem[] {
   const task = l.kind === 'task';
   const ink: Ink = l.ink === 'own' ? 'work' : 'own';
   const when = (on: boolean, item: MenuItem): MenuItem[] => (on ? [item] : []);
-  const shoot = (camera: boolean) => void pickPhotos(camera).then((files) => desk.addPhotos(l.id, files));
+  const shoot = (camera: boolean) => void desk.addPhotos(l.id, pickShots(camera, l.photos.length));
   return [
     { label: 'Подробнее', icon: 'lines', run: () => desk.openSheet({ type: 'card', id: l.id }) },
     ...when(task, { label: l.state ? 'Вернуть в дела' : 'Сделано', icon: 'check', run: () => desk.toggle(l.id) }),
@@ -423,9 +423,9 @@ export default function App() {
       if (!files.length || overlayOpen()) return;
       e.preventDefault();
       const { edit, commit, addPhotos, photoLine } = live.current;
-      if (!edit || edit.empty) return void photoLine(here(), files);
+      if (!edit || edit.empty) return void photoLine(here(), shotsOf(files));
       commit();
-      void addPhotos(edit.id, files);
+      void addPhotos(edit.id, shotsOf(files));
     };
     const rowOf = (e: DragEvent) => (e.target instanceof Element ? e.target.closest<HTMLElement>('.entry[data-id]:not([data-moved])') : null);
     const mark = (row: HTMLElement | null) => {
@@ -442,10 +442,11 @@ export default function App() {
       e.preventDefault();
       mark(null);
       const files = imagesOf(e.dataTransfer.files);
+      if (!files.length) return;
       const id = rowOf(e)?.dataset.id;
       const page = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-drop]')?.dataset.drop : undefined;
-      if (id) void live.current.addPhotos(id, files);
-      else void live.current.photoLine(page === 'someday' ? null : (page ?? here()), files);
+      if (id) void live.current.addPhotos(id, shotsOf(files));
+      else void live.current.photoLine(page === 'someday' ? null : (page ?? here()), shotsOf(files));
     };
     const leave = (e: DragEvent) => !e.relatedTarget && mark(null);
     window.addEventListener('paste', paste);

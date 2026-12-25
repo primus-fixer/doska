@@ -645,20 +645,22 @@ def photos(page):
     at = lambda: len(page.line(id_)["photos"])  # noqa: E731
     was = at()
     touch(page, ".entry .extras")
-    # Что пришло из окна выбора и что на это сказала «Доска» — на случай, если снимков в карточке не окажется.
-    page.js("window.__seen = []; document.addEventListener('change', (e) => e.target.type === 'file' && __seen.push([...e.target.files].map((f) => [f.name, f.type, f.size])), true); document.addEventListener('cancel', () => __seen.push('отмена'), true); addEventListener('unhandledrejection', (e) => __seen.push(String(e.reason))); new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t && __seen.at(-1) !== t) __seen.push(t); }).observe(document.body, { childList: true, subtree: true, characterData: true })")
-    touch(page, ".sheet .iconchip", "Из галереи")
-    pick = until(lambda: [n for n in screen() if re.search(r"photo taken|снято|^shkaf|^shchit", n.desc + " " + n.text, re.I)], 12)
-    shot("11-галерея")
-    check("открылась галерея телефона", pick, (front(), [n for n in screen() if n.text or n.desc][:20]))
-    for n in (pick or [])[:2]:
-        sh("input tap {} {}".format(*n.middle))
-        time.sleep(0.8)
-    shot("11-галерея-выбраны")
-    tap(lambda n: re.search(r"^(add|done|select|open|добавить|готово|выбрать|открыть)\b", n.text.strip(), re.I), 6)
-    good = until(lambda: at() == was + 2, 25)
-    print("  экран получил:", page.js("__seen"))
-    check("оба снимка в карточке, и HEIC тоже", good, (was, at(), front()))
+    # Что сказала «Доска» — на случай, если снимков в карточке не окажется.
+    page.js("window.__seen = []; addEventListener('unhandledrejection', (e) => __seen.push(String(e.reason))); new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t && __seen.at(-1) !== t) __seen.push(t); }).observe(document.body, { childList: true, subtree: true, characterData: true })")
+    for go in (1, 2):
+        touch(page, ".sheet .iconchip", "Из галереи")
+        pick = until(lambda: [n for n in screen() if re.search(r"photo taken|снято|^shkaf|^shchit", n.desc + " " + n.text, re.I)], 12)
+        if go == 1:
+            shot("11-галерея")
+            check("открылась галерея телефона", pick, (front(), [n for n in screen() if n.text or n.desc][:20]))
+        for n in (pick or [])[:2]:
+            sh("input tap {} {}".format(*n.middle))
+            time.sleep(0.8)
+        tap(lambda n: re.search(r"^(add|done|select|open|добавить|готово|выбрать|открыть)\b", n.text.strip(), re.I), 6)
+        good = until(lambda: at() == was + 2 * go, 25)
+        check(f"оба снимка в карточке, и HEIC тоже — раз {go}", good, (was, at(), page.js("__seen"), front(), log("KitMedia")[-5:]))
+    sizes = sorted({(p["w"], p["h"]) for p in page.line(id_)["photos"]})
+    check("уменьшены, а лежавший на боку — повёрнут", sizes == [(1200, 1600), (1600, 1067)], sizes)
     time.sleep(1)
     shot("11-карточка-фото")
 
@@ -678,9 +680,9 @@ def photos(page):
         time.sleep(3)
         shot("11-камера-снято")
         tap(lambda n: re.search(r"^(done|ok|accept|готово)$", (n.desc or n.text).strip(), re.I), 8)
-        check("снимок с камеры — в карточке", until(lambda: at() == was + 3, 20), (at(), page.js("__seen"), front(), [n for n in screen() if n.text or n.desc][:20]))
-    left = lambda: sh(f"ls /data/media/0/Android/data/{APP}/files/Pictures 2>/dev/null").split()  # noqa: E731
-    print("  файлы камеры:", left())
+        check("снимок с камеры — в карточке", until(lambda: at() == was + 5, 20), (at(), page.js("__seen"), front(), [n for n in screen() if n.text or n.desc][:20]))
+    left = sh(f"ls /data/data/{APP}/cache/kit-media/camera /data/media/0/Android/data/{APP}/files/Pictures 2>/dev/null; true")
+    check("на телефоне снимок с камеры не остался", ".jpg" not in left, left)
     touch(page, ".sheet .shot")
     until(lambda: page.js("!!document.querySelector('.viewer .slides img')"), 6)
     time.sleep(1)
@@ -688,18 +690,13 @@ def photos(page):
     touch(page, ".viewer footer .btn", "Поделиться")
     check("«Поделиться» — окно телефона", until(lambda: re.search("chooser|resolver", front(), re.I), 8), front())
     time.sleep(1.5)
+    check("самой «Доски» среди них нет", not find(lambda n: n.text.strip() == "Доска"), [n.text for n in screen() if n.text])
     shot("11-отдать")
     sh("input keyevent KEYCODE_BACK")
     time.sleep(1)
     page.js("document.querySelector('.viewer [aria-label=\"Закрыть\"]')?.click()")
     time.sleep(0.6)
     touch(page, ".sheet .btn.primary")
-    home()
-    # Снимок с камеры WebView оставляет в папке приложения: через десять минут его там нет.
-    clock = now()
-    set_time(clock[:11] + "{:02d}{}".format(int(clock[11:13]) + 1, clock[13:]))
-    launch(page)
-    check("в папке приложения снимков камеры не осталось", until(lambda: not left(), 8), left())
     home()
 
 
@@ -714,6 +711,10 @@ def paper(page):
         check(f"{what}: открылась печать телефона", seen, front())
         if not seen:
             return None
+        # Принтера у телефона нет: выбираем «Сохранить как PDF».
+        if until(lambda: find("Select a printer"), 6):
+            tap("Select a printer", 4)
+            tap("Save as PDF", 8)
         ready = until(lambda: find(lambda n: n.id.endswith("print_button")), 25)
         time.sleep(2)
         shot(f"11-печать-{name}")

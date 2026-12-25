@@ -1,42 +1,37 @@
 // Фото к строкам: выбор, уменьшение и показ. Снимок хранится дважды: целиком и маленький — для страницы.
-import { imagesOf, openImage, pickFiles, toJpeg } from '@primus-fixer/kit/ui';
+import { imagesOf, pickPhotos, toJpegs, type Picked } from '@primus-fixer/kit/ui';
 import { useEffect, useState } from 'react';
 import { api, type NewPhoto, type Photo } from './api';
 import { newId } from './book';
 
 /** Длинная сторона, точек: надпись на шкафу и шильдик читаются, а снимок весит 200–400 КБ. */
-const SIDE = 1600;
-const SMALL = 320;
-
-/** Окно выбора; `camera` — на телефоне сразу камера. Галерея называет вид снимка не всегда, поэтому берём всё, что выбрали:
- * не картинка — так и скажем. */
-export const pickPhotos = (camera: boolean): Promise<File[]> => pickFiles({ accept: 'image/*', capture: camera, multiple: !camera });
+const SIDES = [1600, 320];
+/** Больше у одной строки не бывает (`doska_core::photos`). */
+const MOST = 10;
 
 export { imagesOf };
 
+/** Снимки, готовые к записи; `why` — что сказать, если вышло не всё. */
+export type Shots = { photos: NewPhoto[]; why: string };
+
+const ready = ({ shots, bad, more }: Picked): Shots => ({
+  photos: shots.map(([full, small]) => ({ id: newId().slice(0, 8), ...full, small: small.data })),
+  why: [
+    bad && (shots.length ? `Не открылось: ${bad}` : 'Снимок не открылся: подходят JPEG, PNG и WebP'),
+    more && `У одной строки — не больше ${MOST} фото`,
+  ]
+    .filter(Boolean)
+    .join('. '),
+});
+
+/** Галерея или, на телефоне, камера; `had` — сколько снимков у строки уже есть. */
+export const pickShots = async (camera: boolean, had: number): Promise<Shots> => ready(await pickPhotos({ camera, most: camera ? 1 : Math.max(1, MOST - had), sides: SIDES }));
+
+/** Снимки из буфера или перетащенные. */
+export const shotsOf = async (files: File[]): Promise<Shots> => ready(await toJpegs(files, SIDES, MOST));
+
 /** Снимок из буфера. Word и Excel кладут к тексту ещё и картинку — тогда вставляют текст. */
 export const pasted = (data: DataTransfer | null): File[] => (data?.types.includes('text/plain') ? [] : imagesOf(data?.files));
-
-async function toPhoto(file: Blob): Promise<NewPhoto> {
-  const img = await openImage(file);
-  const full = toJpeg(img, SIDE);
-  return { id: newId().slice(0, 8), ...full, small: toJpeg(img, SMALL).data };
-}
-
-/** Снимки по одному: не открылся один — остальные всё равно на месте. Возвращает, сколько вышло и что помешало другим. */
-export async function eachPhoto(files: File[], put: (p: NewPhoto) => unknown): Promise<[number, unknown]> {
-  let n = 0;
-  let bad: unknown = null;
-  for (const f of files) {
-    try {
-      await put(await toPhoto(f));
-      n++;
-    } catch (e) {
-      bad = e;
-    }
-  }
-  return [n, bad];
-}
 
 const urls = new Map<string, Promise<string | null>>();
 /** Снимок к строке, которой ещё нет в базе: показать до того, как она записана. */

@@ -8,7 +8,7 @@ import { asNew, useDeskContext } from '../desk';
 import { MarkButton } from '../page/Line';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
 import { KINDS } from '../page/Tray';
-import { eachPhoto, notYet } from '../photos';
+import { notYet, shotsOf, type Shots } from '../photos';
 import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
@@ -128,14 +128,16 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
     if (!fresh) void desk.run(() => api.lineSub(id, n, edit, next, session));
   };
 
-  const addPhotos = async (files: File[]) => {
-    if (!files.length) return;
-    if (!fresh) return desk.addPhotos(id, files);
-    const [, bad] = await eachPhoto(files, (p) => {
-      shots.current.push(p);
-      change((l) => ({ ...l, photos: [...l.photos, notYet(p)] }));
-    });
-    if (bad) desk.say(message(bad));
+  const addPhotos = async (got: Promise<Shots>) => {
+    if (!fresh) return desk.addPhotos(id, got);
+    try {
+      const { photos, why } = await got;
+      shots.current.push(...photos);
+      change((l) => ({ ...l, photos: [...l.photos, ...photos.map(notYet)] }));
+      if (why) desk.say(why);
+    } catch (e) {
+      desk.say(message(e));
+    }
   };
 
   const { day, zoned, until } = line;
@@ -154,7 +156,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const away = zoned && line.time && (line.time !== zoned.time || (zoned.day && zoned.day !== day));
 
   return (
-    <Sheet title={KINDS.find(([k]) => k === line.kind)![1]} label="Карточка" className="card" onClose={close} onFiles={(files) => void addPhotos(files)}>
+    <Sheet title={KINDS.find(([k]) => k === line.kind)![1]} label="Карточка" className="card" onClose={close} onFiles={(files) => void addPhotos(shotsOf(files))}>
       <div className={`card-text ${line.ink}`}>
         <MarkButton line={line} onToggle={() => !fresh && void desk.run(() => api.lineMark(id, line.state ? null : 'done', session))} />
         <textarea
@@ -344,7 +346,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           onBlur={flush}
         />
       </label>
-      <PhotosField photos={line.photos} onAdd={(files) => void addPhotos(files)} onOpen={(at) => !fresh && (flush(), desk.openSheet({ type: 'photos', line, at, back: true }))} />
+      <PhotosField photos={line.photos} onAdd={(got) => void addPhotos(got)} onOpen={(at) => !fresh && (flush(), desk.openSheet({ type: 'photos', line, at, back: true }))} />
       <Links text={`${text}\n${note}`} />
       <Tags tags={line.tags} onPick={(tags) => put({ tags })} />
       <div className="sheet-actions sec-actions">

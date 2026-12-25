@@ -2276,7 +2276,7 @@ dependencies = [
 [[package]]
 name = "kit-cloud"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "base64 0.22.1",
  "kit-core",
@@ -2288,7 +2288,7 @@ dependencies = [
 [[package]]
 name = "kit-core"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2309,7 +2309,7 @@ dependencies = [
 [[package]]
 name = "kit-secure"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -2321,7 +2321,7 @@ dependencies = [
 [[package]]
 name = "kit-tauri"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4404,7 +4404,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-kit-bg"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -4417,7 +4417,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-kit-media"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "serde",
  "serde_json",
@@ -4428,7 +4428,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-kit-update"
 version = "0.18.0"
-source = "git+https://github.com/primus-fixer/kit?rev=2088cdf5fecb4b9a104ef86014355e2a8a2ba04a#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "semver",
  "serde",

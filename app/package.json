@@ -14,7 +14,7 @@
     "@fontsource/geologica": "^5.3.0",
     "@fontsource/golos-text": "^5.3.0",
     "@fontsource/marck-script": "^5.3.1",
-    "@primus-fixer/kit": "github:primus-fixer/kit#2088cdf5fecb4b9a104ef86014355e2a8a2ba04a",
+    "@primus-fixer/kit": "github:primus-fixer/kit#86896c8d85fb4c65233013473aeff62e01032330",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-barcode-scanner": "^2.5.3",
     "react": "^19.3.1",

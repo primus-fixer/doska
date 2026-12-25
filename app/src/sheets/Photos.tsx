@@ -4,17 +4,14 @@ import { api, inApp, isMobileApp, message, type Line, type Photo } from '../api'
 import * as book from '../book';
 import { useDeskContext } from '../desk';
 import { Picture } from '../page/Photos';
-import { pickPhotos, useBlob } from '../photos';
+import { pickShots, useBlob, type Shots } from '../photos';
 import { Icon } from '../ui';
 
 /** Снимают камерой телефона, остальные только выбирают файл. */
 export const hasCamera = isMobileApp || (!inApp && window.matchMedia('(pointer: coarse)').matches);
 
-export function PhotosField({ photos, onAdd, onOpen }: { photos: Photo[]; onAdd: (files: File[]) => void; onOpen: (at: number) => void }) {
-  const add = async (camera: boolean) => {
-    const files = await pickPhotos(camera);
-    if (files.length) onAdd(files);
-  };
+export function PhotosField({ photos, onAdd, onOpen }: { photos: Photo[]; onAdd: (got: Promise<Shots>) => void; onOpen: (at: number) => void }) {
+  const add = (camera: boolean) => onAdd(pickShots(camera, photos.length));
   return (
     <div className="field">
       <span>Фото</span>
@@ -29,12 +26,12 @@ export function PhotosField({ photos, onAdd, onOpen }: { photos: Photo[]; onAdd:
       )}
       <div className="chips">
         {hasCamera && (
-          <button type="button" className="chip iconchip" onClick={() => void add(true)}>
+          <button type="button" className="chip iconchip" onClick={() => add(true)}>
             <Icon name="camera" size={18} />
             Снять
           </button>
         )}
-        <button type="button" className="chip iconchip" onClick={() => void add(false)}>
+        <button type="button" className="chip iconchip" onClick={() => add(false)}>
           <Icon name="image" size={18} />
           {hasCamera ? 'Из галереи' : 'Выбрать файл'}
         </button>
