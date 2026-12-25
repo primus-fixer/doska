@@ -125,21 +125,6 @@ def pids(name):
     return [int(x) for x in re.findall(r'^"[^"]+","(\d+)"', out, re.M)]
 
 
-def rights(pid):
-    """С какими правами работает программа (0x2000 — обычные, 0x3000 — администратора) и в каком сеансе входа."""
-    adv, ker = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
-    ker.OpenProcess.restype = wintypes.HANDLE
-    adv.GetSidSubAuthorityCount.restype, adv.GetSidSubAuthority.restype = ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(wintypes.DWORD)
-    process, token, n, buf = ker.OpenProcess(0x1000, False, pid), wintypes.HANDLE(), wintypes.DWORD(), ctypes.create_string_buffer(512)
-    if not process or not adv.OpenProcessToken(wintypes.HANDLE(process), 8, ctypes.byref(token)):
-        return None
-    adv.GetTokenInformation(token, 25, buf, 512, ctypes.byref(n))
-    sid = ctypes.c_void_p(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0])
-    level = adv.GetSidSubAuthority(sid, adv.GetSidSubAuthorityCount(sid)[0] - 1)[0]
-    adv.GetTokenInformation(token, 10, buf, 512, ctypes.byref(n))
-    return hex(level), hex(int.from_bytes(buf.raw[8:16], "little"))
-
-
 def by_shell(target):
     """Запускает так, как двойное нажатие в Проводнике."""
     subprocess.run(["explorer.exe", target])
@@ -177,6 +162,27 @@ def window(title):
 
 def visible(title):
     return window(title)[1]
+
+
+def places():
+    """Где главное окно и сколько места на экране, кроме панели задач."""
+    r, area = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindowRect(window("Доска")[0], ctypes.byref(r))
+    user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)
+    return [(x.left, x.top, x.right, x.bottom) for x in (r, area)]
+
+
+class Mode(ctypes.Structure):
+    _fields_ = [("name", wintypes.WCHAR * 32), ("versions", wintypes.WORD * 2), ("size", wintypes.WORD), ("extra", wintypes.WORD), ("fields", wintypes.DWORD), ("place", wintypes.DWORD * 4), ("print", wintypes.SHORT * 5), ("form", wintypes.WCHAR * 32), ("pixels", wintypes.WORD), ("bits", wintypes.DWORD), ("width", wintypes.DWORD), ("height", wintypes.DWORD), ("rest", wintypes.DWORD * 10)]
+
+
+def bigger(width, height):
+    """Экран побольше: на 1024 × 768 не видно, посередине ли окно."""
+    m = Mode()
+    m.size, m.fields, m.width, m.height = ctypes.sizeof(Mode), 0x80000 | 0x100000, width, height
+    if user32.ChangeDisplaySettingsW(ctypes.byref(m), 0):
+        print("  экран прежний")
+    time.sleep(2)
 
 
 KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "n": 0x4E}
@@ -355,43 +361,29 @@ def install(setup):
 
 
 def mouse(app):
-    """Клавиатурой и мышью, без отладки: дело — в окошко быстрого ввода, ответ — кнопкой уведомления на экране."""
+    """Без отладки, клавишами и мышью: дело — в окошко быстрого ввода, ответ — кнопкой уведомления на экране."""
     step("Как у человека: ярлык, клавиши, мышь")
     by_shell(app.icon)
     check("открылась ярлыком", until(lambda: visible("Доска"), 40))
-    look = lambda *names: [print("  права:", n, [rights(p) for p in pids(n)], flush=True) for n in names]  # noqa: E731
-    look("explorer.exe", "sihost.exe", "ShellExperienceHost.exe", "doska.exe")
+    r, area = places()
+    check("окно не больше экрана", r[0] >= area[0] and r[1] >= area[1] and r[2] <= area[2] and r[3] <= area[3], (r, area))
+    # Окошко быстрого ввода открывается чуть позже главного.
     time.sleep(5)
     shot("00-ярлык")
-
-    def ring(text):
-        at = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime("%H:%M")
-        press("ctrl", "alt", "d")
-        until(lambda: window("Новое дело")[2], 5)
-        type_(f"в {at} {text}")
-        time.sleep(0.7)
-        shot("00-ввод")
-        press("enter")
-        return until(lambda: next((t for t in toasts().values() if text in t), None), 80, 1)
-
-    for n, text in enumerate(["Полить цветы", "Вынести мусор"]):
-        check(f"напоминание «{text}» пришло", ring(text), list(toasts()))
-        time.sleep(1)
-        shot(f"00-напоминание-{n}")
-        clicked = click("Сделано")
-        good = until(lambda: (t := toasts().get("said")) and words(t) == ["Сделано", text], 10)
-        if not check("кнопка мышью — «Доска» ответила", clicked and good, (clicked, toasts().get("said"))):
-            events()
-        if n == 0 and not good:
-            # Проводник здесь — от администратора, а таким Windows показывает только то, что записано для всего компьютера.
-            print("  пробуем записать для всего компьютера")
-            clsid = registry(rf"Software\Classes\AppUserModelId\{APP_ID}", "CustomActivator")
-            for path in [rf"CLSID\{clsid}", rf"CLSID\{clsid}\LocalServer32"]:
-                k = winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, rf"Software\Classes\{path}")
-                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, registry(rf"Software\Classes\CLSID\{clsid}\LocalServer32") if "Local" in path else "Доска")
-                winreg.CloseKey(k)
-        elif n == 0:
-            break
+    at = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime("%H:%M")
+    press("ctrl", "alt", "d")
+    until(lambda: window("Новое дело")[2], 5)
+    type_(f"в {at} Полить цветы")
+    time.sleep(0.7)
+    shot("00-ввод")
+    press("enter")
+    check("напоминание пришло", until(lambda: any("Полить цветы" in t for t in toasts().values()), 80, 1), toasts())
+    time.sleep(1)
+    shot("00-напоминание")
+    check("оно на экране, кнопка нажимается", click("Сделано"))
+    good = until(lambda: (t := toasts().get("said")) and words(t) == ["Сделано", "Полить цветы"], 10)
+    if not check("«Доска» ответила: сделано", good, toasts()):
+        events()
     app.kill()
 
 
@@ -407,9 +399,12 @@ def main(setup):
     print("Windows", sys.getwindowsversion(), "экран", ImageGrab.grab().size)
     app = Doska(*install(setup))
     mouse(app)
+    bigger(1920, 1080)
     app.start()
     step("Запуск")
     check("«Доска» открылась", visible("Доска"))
+    r, area = places()
+    check("окно — посередине экрана", all(abs((r[i] + r[i + 2]) - (area[i] + area[i + 2])) <= 16 for i in (0, 1)), (r, area))
     shot("01-доска")
     clsid = registry(rf"Software\Classes\AppUserModelId\{APP_ID}", "CustomActivator")
     check("имя в реестре — «Доска»", registry(rf"Software\Classes\AppUserModelId\{APP_ID}", "DisplayName") == "Доска")
@@ -537,7 +532,6 @@ def click(label):
         if not b.Exists(4, 0.5):
             return False
         r = b.BoundingRectangle
-        print("  кнопка:", b.ClassName, b.AutomationId, r, "в окне", b.GetTopLevelControl().ClassName, b.GetTopLevelControl().Name)
         user32.SetCursorPos((r.left + r.right) // 2, (r.top + r.bottom) // 2)
         time.sleep(0.2)
         user32.mouse_event(2, 0, 0, 0, 0)

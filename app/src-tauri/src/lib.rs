@@ -195,6 +195,24 @@ fn open_page(app: &tauri::AppHandle, day: &str, what: &str) {
     let _ = app.emit(tauri_plugin_doska_day::OPENED, ());
 }
 
+/// Главное окно — посередине экрана и не больше его: на ноутбуке с крупным масштабом обычная высота не помещается.
+#[cfg(desktop)]
+fn settle(app: &tauri::AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let screen = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
+    let (Some(screen), Ok(whole), Ok(inner)) = (screen, w.outer_size(), w.inner_size()) else { return };
+    let area = screen.work_area();
+    // В Linux у окна, которого ещё не видно, рамки нет вовсе.
+    let whole = tauri::PhysicalSize::new(whole.width.max(inner.width), whole.height.max(inner.height));
+    let size = tauri::PhysicalSize::new(whole.width.min(area.size.width), whole.height.min(area.size.height));
+    if size != whole {
+        // Размер задаётся без рамки, а помещаться окну — с ней.
+        let _ = w.set_size(tauri::PhysicalSize::new(size.width + inner.width - whole.width, size.height + inner.height - whole.height));
+    }
+    let middle = |from: i32, room: u32, len: u32| from + (room - len) as i32 / 2;
+    let _ = w.set_position(tauri::PhysicalPosition::new(middle(area.position.x, area.size.width, size.width), middle(area.position.y, area.size.height, size.height)));
+}
+
 /// Уведомления, значок рядом с часами, окошко быстрого ввода — и главное окно: оно создано скрытым, потому что вместе с
 /// компьютером «Доска» запускается без него.
 #[cfg(desktop)]
@@ -204,6 +222,7 @@ fn desktop_start(app: &tauri::AppHandle) -> Why {
     if let Err(e) = background::tray(app) {
         eprintln!("{e}");
     }
+    settle(app);
     let hidden = kit_tauri::tray::started_hidden() && background::keep_running(app);
     if hidden {
         guard::on_focus(app, false);
