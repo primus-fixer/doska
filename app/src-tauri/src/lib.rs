@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{Manager, State};
 
 mod backup;
+mod claude;
 mod cloud;
 mod day;
 mod find;
@@ -261,6 +262,12 @@ fn desktop_start(app: &tauri::AppHandle) -> Why {
     }
 }
 
+/// `doska --mcp` — посредник коннектора для приложения Claude.
+#[cfg(desktop)]
+pub fn mcp_relay() -> i32 {
+    claude::relay()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -325,6 +332,9 @@ pub fn run() {
             #[cfg(mobile)]
             let why = Why::Open;
             ring::start(app.handle(), heard, why);
+            // Первый запрос Claude может прийти сразу — поэтому после всего остального.
+            #[cfg(desktop)]
+            claude::start(app.handle().clone(), dir);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -409,6 +419,12 @@ pub fn run() {
             day::day_start,
             day::day_hours,
             day::line_sub,
+            claude::claude_status,
+            claude::claude_set,
+            claude::claude_log,
+            claude::claude_log_clear,
+            claude::claude_undo,
+            claude::claude_bundle,
             find::find,
             find::tags,
             sets::sets,

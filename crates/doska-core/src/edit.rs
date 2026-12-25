@@ -317,7 +317,7 @@ impl<'a> Desk<'a> {
         Ok(None)
     }
 
-    fn make_top(&mut self, day: Date, id: &str) -> Res<bool> {
+    pub(crate) fn make_top(&mut self, day: Date, id: &str) -> Res<bool> {
         let Some(n) = self.free_slot(day)? else { return Ok(false) };
         self.set(TOP, &top_id(day, n), &Top { line: id.into(), rest: Rest::new() })?;
         Ok(true)
@@ -403,6 +403,13 @@ impl<'a> Desk<'a> {
 
     /// Строку дописали: понятое — дата, время, повтор — становится полями дела. Всё это одно действие.
     pub fn write(&mut self, w: Written, colours: &mut Colours) -> Res<(Change, Wrote)> {
+        let was = w.id.clone();
+        let (id, wrote) = self.put_written(w, colours)?;
+        Ok((Change { line: (id != was).then_some(id), ..self.commit()? }, wrote))
+    }
+
+    /// Возвращает номер строки: у повтора он другой.
+    pub(crate) fn put_written(&mut self, w: Written, colours: &mut Colours) -> Res<(String, Wrote)> {
         let page = match &w.new {
             Some(n) => n.day,
             None => self.page_of(&w.id)?,
@@ -475,8 +482,7 @@ impl<'a> Desk<'a> {
                 wrote.went = Some(Went { day, said: said.join(", ") });
             }
         }
-        let line = (id != w.id).then_some(id);
-        Ok((Change { line, ..self.commit()? }, wrote))
+        Ok((id, wrote))
     }
 
     /// Меняет поля строки. `next` — у этого дня повтора и у всех следующих.
@@ -485,7 +491,7 @@ impl<'a> Desk<'a> {
         self.commit()
     }
 
-    fn patch(&mut self, id: &str, p: &Patch) -> Res<()> {
+    pub(crate) fn patch(&mut self, id: &str, p: &Patch) -> Res<()> {
         let p = &self.known(p)?;
         let (mut item, mut place) = (self.item(id)?, self.place(id)?);
         let page = self.book().here(&place).0;
@@ -731,6 +737,11 @@ impl<'a> Desk<'a> {
 
     /// Меняет подпункт `n`. `next` — у этого дня повтора и у всех следующих; отметка — всегда у одного дня.
     pub fn sub(&mut self, id: &str, n: &str, edit: &SubEdit, next: bool) -> Res<Change> {
+        self.put_sub(id, n, edit, next)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_sub(&mut self, id: &str, n: &str, edit: &SubEdit, next: bool) -> Res<()> {
         self.place(id)?;
         if n.is_empty() || n.len() > 16 || !n.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("неверный номер подпункта".into());
@@ -740,13 +751,12 @@ impl<'a> Desk<'a> {
             _ => String::new(),
         };
         match edit {
-            SubEdit::Done(true) => self.set(TICK, &sub_id(id, n), &Tick { day: self.clock.today(), at: self.clock.stamp(), rest: Rest::new() })?,
-            SubEdit::Done(false) => self.unset(TICK, &sub_id(id, n))?,
-            SubEdit::Text(_) if !words.is_empty() => self.write_sub(id, n, words, next)?,
+            SubEdit::Done(true) => self.set(TICK, &sub_id(id, n), &Tick { day: self.clock.today(), at: self.clock.stamp(), rest: Rest::new() }),
+            SubEdit::Done(false) => self.unset(TICK, &sub_id(id, n)),
+            SubEdit::Text(_) if !words.is_empty() => self.write_sub(id, n, words, next),
             // Стёрли весь текст — подпункта больше нет.
-            _ => self.drop_sub(id, n, next)?,
+            _ => self.drop_sub(id, n, next),
         }
-        self.commit()
     }
 
     fn write_sub(&mut self, id: &str, n: &str, words: String, next: bool) -> Res<()> {
@@ -818,6 +828,11 @@ impl<'a> Desk<'a> {
 
     /// Отмечает дело (`None` — снимает отметку).
     pub fn mark(&mut self, id: &str, state: Option<State>) -> Res<Change> {
+        self.put_mark(id, state)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_mark(&mut self, id: &str, state: Option<State>) -> Res<()> {
         self.place(id)?;
         if self.item(id)?.kind != Kind::Task {
             return Err("Отмечают только дела".into());
@@ -825,11 +840,10 @@ impl<'a> Desk<'a> {
         match state {
             Some(state) => {
                 let mark = Mark { state, day: self.clock.today(), at: self.clock.stamp(), rest: Rest::new() };
-                self.set(MARK, id, &mark)?;
+                self.set(MARK, id, &mark)
             }
-            None => self.unset(MARK, id)?,
+            None => self.unset(MARK, id),
         }
-        self.commit()
     }
 
     /// Делает дело главным или обычным.
@@ -848,6 +862,11 @@ impl<'a> Desk<'a> {
     /// Ставит строки на день `day` (`None` — «Когда-нибудь»). С прошлых страниц и с сегодняшней остаётся след. Перед
     /// другой строкой ([`Spot::Before`]) ставят одну.
     pub fn send(&mut self, ids: &[String], day: Option<Date>, spot: &Spot) -> Res<Change> {
+        self.put_sent(ids, day, spot)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_sent(&mut self, ids: &[String], day: Option<Date>, spot: &Spot) -> Res<()> {
         let mut last: Option<String> = None;
         for id in ids {
             let place = self.place(id)?;
@@ -863,7 +882,7 @@ impl<'a> Desk<'a> {
             self.take_to(id, day, order.clone(), true)?;
             last = Some(order);
         }
-        self.commit()
+        Ok(())
     }
 
     /// Переносит одну строку; `trace` — оставить ли след на старой странице.

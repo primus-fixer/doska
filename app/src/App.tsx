@@ -258,6 +258,12 @@ export default function App() {
     return () => void unlisten.then((f) => f());
   }, []);
 
+  // Claude что-то записал: это видно сразу и возвращается.
+  useEffect(() => {
+    const unlisten = api.onClaude(({ entry, undo }) => undo !== null && live.current.say({ text: `Claude ${entry.text}`, undo })).catch(() => () => undefined);
+    return () => void unlisten.then((f) => f());
+  }, []);
+
   // Нажали на виджет или уведомление — открыть ту страницу; под PIN-кодом — как только вошли.
   const awake = ready && !locked && !!desk.today;
   useEffect(() => {

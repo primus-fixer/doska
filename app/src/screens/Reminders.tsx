@@ -30,7 +30,7 @@ export function useReminders(): State {
   };
 }
 
-function Switch({ label, hint, on, off, set }: { label: string; hint?: string; on: boolean; off?: boolean; set: (on: boolean) => void }) {
+export function Switch({ label, hint, on, off, set }: { label: string; hint?: string; on: boolean; off?: boolean; set: (on: boolean) => void }) {
   return (
     <label className="cloud-check">
       <input type="checkbox" role="switch" aria-label={label} checked={on} disabled={off} onChange={(e) => set(e.target.checked)} />

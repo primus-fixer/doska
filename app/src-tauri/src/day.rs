@@ -203,6 +203,8 @@ pub fn undo(state: State<'_, AppState>, number: Option<u64>) -> Res<bool> {
     let Some(change) = lock(&state.history).take(number) else { return Ok(false) };
     let clock = clock(&state, &st);
     Desk::new(&mut st, &clock).undo(&change)?;
+    // Записал Claude — пусть и в журнале будет видно, что вернули.
+    let _ = doska_core::journal::returned(st.conn(), &change);
     state.bell.ring(Why::Edit);
     Ok(true)
 }

@@ -6,6 +6,7 @@ import { useDeskContext } from '../desk';
 import type { LookPrefs } from '../looks';
 import { Cut, NAME } from '../ui';
 import BackupSection from './Backup';
+import ClaudeSection from './Claude';
 import CloudSection from './Cloud';
 import DaySection from './DayPrefs';
 import DeletedSection from './Deleted';
@@ -61,6 +62,7 @@ export default function Settings({ prefs, setPrefs, theme, strike, setStrike, gu
         <WifiSection onSynced={reload} />
         <CloudSection />
         <BackupSection toast={desk.say} onRestored={reload} />
+        <ClaudeSection />
         <UpdateSection api={api} />
         <DeletedSection />
         <Cut id="data" title="Данные">

@@ -136,12 +136,16 @@ export type Computer = { tray: boolean; autostart: boolean; keys: string | null;
 export type Reminders = RemindPrefs & { before: number[]; pin: boolean; phone: Phone | null; computer: Computer | null };
 export type RemindChange = { prefs?: RemindPrefs; before?: number[]; tray?: boolean; autostart?: boolean; keys?: string };
 
+/** Обращение Claude: `wrote` — что-то записал, это можно вернуть. */
+export type ClaudeEntry = { id: number; at: number; text: string; wrote: boolean; undone: boolean };
+export type ClaudeStatus = { desktop: boolean; on: boolean; write: boolean; log: ClaudeEntry[] };
+
 /** Строка из окошка быстрого ввода. */
 export type Quick = { text: string; pen: Ink; skip: string[]; guess: boolean; typing: boolean };
 
 const call = async <T,>(cmd: string, args?: Record<string, unknown>) => (await import('@tauri-apps/api/core')).invoke<T>(cmd, args);
 
-const on = async (event: string, f: () => void) => (await import('@tauri-apps/api/event')).listen(event, () => f());
+const on = async <T = void,>(event: string, f: (payload: T) => void) => (await import('@tauri-apps/api/event')).listen<T>(event, (e) => f(e.payload));
 
 const real = {
   // Вход по PIN-коду, отпечатку и Windows Hello — команды kit-tauri.
@@ -197,6 +201,18 @@ const real = {
   setSave: (id: string, set: NewSet) => call<Done>('set_save', { id, set }),
   setRemove: (id: string) => call<Done>('set_remove', { id }),
   setRestore: () => call<Done>('set_restore'),
+
+  // Коннектор Claude (`src-tauri/src/claude.rs`).
+  claudeStatus: () => call<ClaudeStatus>('claude_status'),
+  claudeSet: (on: boolean, write: boolean) => call<ClaudeStatus>('claude_set', { on, write }),
+  /** Журнал дальше — раньше обращения `before`. */
+  claudeLog: (before: number) => call<ClaudeEntry[]>('claude_log', { before }),
+  claudeLogClear: () => call<void>('claude_log_clear'),
+  claudeUndo: (id: number) => call<void>('claude_undo', { id }),
+  /** Сохраняет расширение в «Загрузки»; open — и открывает: приложение Claude предложит его установить. */
+  claudeBundle: (open: boolean) => call<string>('claude_bundle', { open }),
+  /** Claude что-то сделал; undo — номер действия для «Вернуть». */
+  onClaude: (f: (e: { entry: ClaudeEntry; undo: number | null }) => void) => on('claude', f),
 
   // Напоминания, виджеты и быстрый ввод (`src-tauri/src/ring.rs` и `quick.rs`).
   reminders: () => call<Reminders>('reminders'),

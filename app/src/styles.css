@@ -2333,6 +2333,24 @@
   width: auto;
 }
 
+/* О чём спросить Claude и что он делал. */
+.asks {
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.asks li + li {
+  margin-top: 4px;
+}
+
+.clog .row-label > span {
+  overflow-wrap: anywhere;
+}
+
+.struck {
+  text-decoration: line-through;
+}
+
 /* Чего не разрешает телефон и какие есть виджеты: слова слева, кнопка справа. */
 .allow {
   display: flex;
