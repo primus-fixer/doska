@@ -22,6 +22,11 @@ impl Tmp {
     pub fn store(&self, device: &str) -> Store {
         doska_core::open(&self.0.join(format!("{device}.db")), &[9u8; 32], device).unwrap()
     }
+
+    /// Та же база у «Доски» до 0.6: ни о привычках, ни о снимках она не знает.
+    pub fn old_store(&self, device: &str) -> Store {
+        Store::open(&self.0.join(format!("{device}.db")), &[9u8; 32], device, &kit_core::store::NO_BLOBS).unwrap_or_else(|_| panic!("база не открылась"))
+    }
 }
 
 impl Drop for Tmp {

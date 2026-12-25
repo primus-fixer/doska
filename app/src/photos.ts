@@ -2,7 +2,7 @@
 import { imagesOf, pickPhotos, toJpegs, type Picked } from '@primus-fixer/kit/ui';
 import { useEffect, useState } from 'react';
 import { api, type NewPhoto, type Photo } from './api';
-import { newId } from './book';
+import { newId, useVersion } from './book';
 
 /** Длинная сторона, точек: надпись на шкафу и шильдик читаются, а снимок весит 200–400 КБ. */
 const SIDES = [1600, 320];
@@ -45,13 +45,15 @@ export function notYet(p: NewPhoto): Photo {
 /** Снимок по номеру вложения; `undefined` — читается, `null` — ещё не пришёл с другого устройства. */
 export function useBlob(id: string): string | null | undefined {
   const [got, set] = useState<{ id: string; url: string | null }>();
+  // Снимок приходит позже записи: пока его нет, спрашиваем снова каждый раз, когда страницы перечитаны.
+  const version = useVersion();
+  const again = got?.id === id && got.url === null ? version : 0;
   useEffect(() => {
     let alive = true;
     let p = urls.get(id);
     if (!p) urls.set(id, (p = api.blobUrl(id)));
     p.then(
       (url) => {
-        // Не пришёл — спросим снова, когда экран перерисуется.
         if (!url) urls.delete(id);
         if (alive) set({ id, url });
       },
@@ -60,6 +62,6 @@ export function useBlob(id: string): string | null | undefined {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, again]);
   return got?.id === id ? got.url : undefined;
 }

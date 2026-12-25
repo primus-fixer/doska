@@ -6,7 +6,9 @@ use common::*;
 use doska_core::book::Book;
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, Spot};
+use doska_core::habits::{Amount, NewHabit};
 use doska_core::photos::{self, NewPhoto, MAX_PHOTOS};
+use doska_core::records::State;
 use doska_core::repeat::Rule;
 use doska_core::Store;
 
@@ -110,6 +112,33 @@ fn photos_travel_between_devices() {
     Desk::new(&mut a, &c).photo_remove(&id(1), "00000001").unwrap();
     photos::sweep(&mut a, &c).unwrap();
     assert_eq!((blobs(&a), ids(&a, &c, &id(2)).len()), (2, 1));
+}
+
+/// На втором устройстве «Доска» 0.5: обмен идёт, снимков она не просит, а после обновления всё на месте.
+#[test]
+fn an_older_version_keeps_what_it_does_not_know() {
+    let (dir, c) = (Tmp::new(), Clock::at(NOON, 0));
+    let mut a = dir.store("a");
+    // Базу второго устройства завела ещё прежняя версия.
+    drop(dir.store("b"));
+    let mut old = dir.old_store("b");
+    add(&mut a, &c, line(1, "2026-12-24", "Сверить щит"));
+    put(&mut a, &c, &id(1), 1);
+    Desk::new(&mut a, &c).habit_save(&id(7), NewHabit { text: "Вода".into(), ink: Default::default(), often: Default::default(), remind: None, goal: None }).unwrap();
+    Desk::new(&mut a, &c).habit_mark(&id(7), d("2026-12-24"), Amount::Exact { n: 1 }).unwrap();
+    sync(&mut a, &mut old);
+    assert_eq!((words(&page(&old, &c, "2026-12-24")), old.missing_blobs().unwrap().len()), (vec!["Сверить щит"], 0));
+    // Правка со старой версии доходит и снимок не отцепляет.
+    Desk::new(&mut old, &c).mark(&id(1), Some(State::Done)).unwrap();
+    sync(&mut a, &mut old);
+    assert_eq!((find(&page(&a, &c, "2026-12-24"), 1).state, ids(&a, &c, &id(1)).len()), (Some(State::Done), 1));
+    // Обновили — и привычка, и снимок на месте.
+    drop(old);
+    let b = dir.store("b");
+    let today = d("2026-12-24");
+    let habits = Book::new(&b, &c).habits(today, today).unwrap();
+    assert_eq!((habits[0].text.as_str(), habits[0].is_done(today)), ("Вода", true));
+    assert_eq!((ids(&b, &c, &id(1)), b.missing_blobs().unwrap().len()), (vec!["00000001".to_string()], 2));
 }
 
 /// Снимки удалённой строки живут столько же, сколько её можно вернуть.

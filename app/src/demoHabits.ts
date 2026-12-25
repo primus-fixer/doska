@@ -104,6 +104,8 @@ const lineOf = (id: string) => {
 
 /** Больше фото у одной строки не нужно, а базе тяжело. */
 const MAX = 10;
+/** `?late` — снимки приходят на две секунды позже записей, как при обмене с другим устройством. */
+const late = typeof location !== 'undefined' && new URLSearchParams(location.search).has('late') ? Date.now() + 2000 : 0;
 
 export const demoPhotos = {
   photoAdd: (line: string, p: NewPhoto, session: string | null) =>
@@ -117,7 +119,7 @@ export const demoPhotos = {
       const it = lineOf(line);
       it.photos = it.photos.filter((p) => p.id !== id);
     }),
-  blobUrl: async (id: string) => blobs.get(id) ?? samplePhoto(id),
+  blobUrl: async (id: string) => (Date.now() < late ? null : (blobs.get(id) ?? samplePhoto(id))),
   photoShare: async (): Promise<string> => {
     throw 'В версии для браузера снимок не сохранить: это умеет сама «Доска»';
   },
