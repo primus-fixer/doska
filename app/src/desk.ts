@@ -1,7 +1,7 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, type Done, type Ink, type Line, type Mark, type NewLine, type Part, type Patch, type Read, type Reading, type Spot } from './api';
+import { api, isMobileApp, type Done, type Ink, type Line, type Mark, type NewLine, type Part, type Patch, type Read, type Reading, type Spot } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import type { StrikeApi } from './page/Strike';
@@ -62,6 +62,7 @@ export const blank = (more: Partial<Line>): Line => ({
   note: '',
   tags: [],
   repeat: null,
+  remind: null,
   ...more,
 });
 
@@ -79,6 +80,7 @@ export const asNew = (l: Line, text: string, after: string | null): NewLine => (
   until: l.until,
   top: l.top > 0,
   repeat: l.repeat?.rule ?? null,
+  remind: l.remind,
 });
 
 /** Какой станет строка, когда понятое превратится в её поля; `null` — уйдёт с этой страницы. */
@@ -213,6 +215,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
         () => (s.saved ? book.patch(s.id, line) : line && book.insert(line, s.after)),
       );
       if (done.undo === null) return;
+      timed(line?.time ?? (got?.text ? got.time : null));
       if (fresh && got?.text && (got.day || got.time || got.repeat)) {
         store('doska.dated', '1');
         setFresh(false);
@@ -229,6 +232,13 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     } catch (e) {
       fail(e);
     }
+  };
+
+  /** Появилось дело со временем: телефон один раз спрашивает, показывать ли уведомления, — раньше незачем. */
+  const timed = (time: string | null | undefined) => {
+    if (!time || !isMobileApp || stored('doska.asked', '0') === '1') return;
+    store('doska.asked', '1');
+    void api.phone('ask').catch(() => undefined);
   };
 
   /** Что над строкой: пока её пишут, она остаётся под ними, даже если время или звёздочка поставили бы её иначе. */
@@ -298,6 +308,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     setMonth,
     setPicked,
     setDrag,
+    timed,
     say,
     hush: () => setToast(null),
     /** Наступил новый день, а открыта страница прошедшего. */

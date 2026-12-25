@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="doska_blank">#FF1E252B</color>
+    <color name="doska_blank_ink">#FFB3B9BC</color>
+
+    <integer name="doska_when_light">2</integer>
+    <integer name="doska_when_dark">0</integer>
+</resources>

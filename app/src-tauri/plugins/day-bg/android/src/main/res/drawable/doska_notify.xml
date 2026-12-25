@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Значок уведомлений: доска со строками, одним цветом (Android сам красит значки в шторке). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,3h14a2,2 0,0 1,2 2v11h0.500a0.750,0.750 0,0 1,0 1.500h-3.200l1.300,3.200a0.800,0.800 0,0 1,-1.480 0.600L16.600,17.500H7.400l-1.520,3.800a0.800,0.800 0,0 1,-1.480 -0.600L5.700,17.500H2.500a0.750,0.750 0,0 1,0 -1.500H3V5a2,2 0,0 1,2 -2zM6.750,6.500a0.750,0.750 0,0 0,0 1.500h10.500a0.750,0.750 0,0 0,0 -1.500zM6.750,9.500a0.750,0.750 0,0 0,0 1.500h10.500a0.750,0.750 0,0 0,0 -1.500zM6.750,12.500a0.750,0.750 0,0 0,0 1.500h5.500a0.750,0.750 0,0 0,0 -1.500z" />
+</vector>

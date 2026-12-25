@@ -1,0 +1,209 @@
+name: Проверка на устройствах
+
+# «Доска» на настоящих Android (эмулятор) и Windows: напоминания с кнопками, виджеты, быстрый ввод, перезагрузка, смена часов
+# и пояса, PIN-код — то, чего не увидеть в проверках ядра и в браузере. Идёт долго, поэтому запускается кнопкой (Actions →
+# Проверка на устройствах → Run workflow) перед слиянием того, что касается напоминаний, виджетов или окна.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NDK_VERSION: 27.2.12479018
+      IMAGE: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      # Поменялась только сама проверка — собирать «Доску» заново незачем. Отпечаток исходников — до сборки: она добавляет файлы.
+      - name: Отпечаток исходников
+        id: sources
+        run: echo "hash=${{ hashFiles('Cargo.lock', 'crates/**', 'app/package-lock.json', 'app/index.html', 'app/src/**', 'app/src-tauri/**', 'scripts/**', '.github/workflows/build.yml') }}" >> "$GITHUB_OUTPUT"
+      - name: Готовый APK
+        id: built
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ready
+          key: device-apk-${{ steps.sources.outputs.hash }}
+      - name: Android SDK и NDK
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;${NDK_VERSION}" > /dev/null
+          NDK="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          BIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=${NDK}"
+            echo "RANLIB_x86_64_linux_android=${BIN}/llvm-ranlib"
+            echo "AR_x86_64_linux_android=${BIN}/llvm-ar"
+          } >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          key: device-android
+          cache-on-failure: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # Та же донастройка Android, что у выпусков: общая — из kit, своя — после неё.
+      - name: Версия kit
+        id: kit
+        run: |
+          echo "ref=$(grep -oP 'kit-ref: \K\w+' .github/workflows/build.yml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          repository: primus-fixer/kit
+          ref: ${{ steps.kit.outputs.ref }}
+          path: .kit
+          sparse-checkout: scripts
+          persist-credentials: false
+      # Как выпуск (сжатый R8), но для эмулятора и с отладкой экрана: через неё проверка читает страницу.
+      - name: Сборка APK
+        if: steps.built.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          npm ci
+          npm run tauri android init -- --ci
+          bash ../.kit/scripts/android-patch.sh src-tauri/gen/android src-tauri/icons/android Доска
+          bash ../scripts/android-patch.sh src-tauri/gen/android
+          npm run tauri android build -- --apk --target x86_64 --features tauri/devtools
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk' | head -1)
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p ../ready
+          keytool -genkeypair -keystore "$RUNNER_TEMP/check.jks" -storepass checkcheck -alias check -keyalg RSA -validity 30 -dname CN=check
+          "$BT/zipalign" -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/check.jks" --ks-pass pass:checkcheck --out ../ready/doska.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f ../ready/*.idsig
+      # Сразу, а не в конце: проверка может не пройти, а сборка уже готова.
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: ready
+          key: device-apk-${{ steps.sources.outputs.hash }}
+      - name: Эмулятор
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # avdmanager и эмулятор ищут устройства в разных папках, если им не сказать.
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          TOOLS="${ANDROID_HOME}/cmdline-tools/latest/bin"
+          yes | "$TOOLS/sdkmanager" --licenses > /dev/null || true
+          "$TOOLS/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
+          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
+          export PATH="${ANDROID_HOME}/platform-tools:$PATH"
+          echo no | "$TOOLS/avdmanager" create avd --name doska --package "$IMAGE" --device pixel_6
+          "${ANDROID_HOME}/emulator/emulator" -accel-check || true
+          nohup "${ANDROID_HOME}/emulator/emulator" -avd doska -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          if ! timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'; then
+            tail -60 "$RUNNER_TEMP/emulator.log"
+            adb devices
+            exit 1
+          fi
+          adb shell getprop ro.build.fingerprint
+      - name: Проверка
+        run: |
+          pip install --quiet websocket-client pillow
+          python3 -u tests/device/android.py ready/doska.apk
+      - name: Снимки экрана
+        if: always()
+        run: |
+          pip install --quiet pillow
+          python3 tests/device/shots.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: android-shots
+          path: tests/device/shots
+          retention-days: 7
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Отпечаток исходников
+        id: sources
+        shell: bash
+        run: echo "hash=${{ hashFiles('Cargo.lock', 'crates/**', 'app/package-lock.json', 'app/index.html', 'app/src/**', 'app/src-tauri/src/**', 'app/src-tauri/Cargo.toml', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/windows/**', 'app/src-tauri/capabilities/**') }}" >> "$GITHUB_OUTPUT"
+      - name: Готовый установщик
+        id: built
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ready
+          key: device-setup-${{ steps.sources.outputs.hash }}
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.built.outputs.cache-hit != 'true'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          key: device-windows
+          cache-on-failure: true
+      # OpenSSL для SQLCipher собирается из исходников, его настройку запускает Perl; тому, что из Git, не хватает модулей.
+      - name: Perl для OpenSSL
+        shell: pwsh
+        run: |
+          $perl = (Get-Command perl -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\Git\\' } | Select-Object -First 1).Source
+          if (-not $perl) { $perl = 'C:\Strawberry\perl\bin\perl.exe' }
+          "OPENSSL_SRC_PERL=$perl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Сборка
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: app
+        run: |
+          npm ci
+          npm run tauri build -- --bundles nsis
+          mkdir -p ../ready
+          cp ../target/release/bundle/nsis/*-setup.exe ../ready/doska-setup.exe
+      # Сразу, а не в конце: проверка может не пройти, а сборка уже готова.
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: ready
+          key: device-setup-${{ steps.sources.outputs.hash }}
+      - name: Проверка
+        env:
+          PYTHONUTF8: 1
+        run: |
+          pip install --quiet playwright comtypes uiautomation pillow
+          python -u tests/device/windows.py ready/doska-setup.exe
+      - name: Снимки экрана
+        if: always()
+        env:
+          PYTHONUTF8: 1
+        run: python tests/device/shots.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: windows-shots
+          path: tests/device/shots
+          retention-days: 7

@@ -11,3 +11,6 @@ node_modules
 *.jks
 *.keystore
 *-secrets.txt
+
+# Снимки экрана проверки на устройствах
+/tests/device/shots

@@ -8,17 +8,21 @@
 //!
 //! Страница дня: записи — [`records`], чтение — [`book`], правки и «Вернуть» — [`edit`], место строки — [`order`],
 //! часы и пояса — [`clock`], правила повторов — [`repeat`], разбор строки — [`parse`], цвет по словам — [`ink`], даты
-//! словами — [`words`].
+//! словами — [`words`], напоминания — [`remind`], виджеты телефона — [`glance`],
+//! быстрый ввод — [`quick`].
 
 use std::path::Path;
 
 pub mod book;
 pub mod clock;
 pub mod edit;
+pub mod glance;
 pub mod ink;
 pub mod order;
 pub mod parse;
+pub mod quick;
 pub mod records;
+pub mod remind;
 pub mod repeat;
 pub mod words;
 

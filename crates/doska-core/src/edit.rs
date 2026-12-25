@@ -27,8 +27,9 @@ pub const SETTLED: &str = "left.settled";
 /// Настройка: час, с которого начинается новый день (0–5).
 pub const DAY_START: &str = "day.start";
 
-/// Сделанное действие.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Сделанное действие. Записывается и целиком: кнопку уведомления возвращают, когда процесс, который её выполнил, мог уже
+/// закрыться.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Change {
     steps: Vec<Step>,
     /// Номер строки, если он стал другим: у повтора он свой на каждый день.
@@ -72,6 +73,9 @@ pub struct NewLine {
     pub top: bool,
     /// Повтор; `day` тогда — с какого дня.
     pub repeat: Option<Rule>,
+    pub note: String,
+    /// За сколько минут напомнить; `None` — как в общей настройке.
+    pub remind: Option<Vec<u32>>,
 }
 
 /// Что поменять у строки. Поля, которых нет, остаются как есть; `null` — убрать.
@@ -90,6 +94,8 @@ pub struct Patch {
     #[serde(deserialize_with = "given")]
     pub until: Option<Option<Date>>,
     pub note: Option<String>,
+    #[serde(deserialize_with = "given")]
+    pub remind: Option<Option<Vec<u32>>>,
 }
 
 /// Строка, которую дописали: понятое из неё станет полями дела.
@@ -140,6 +146,9 @@ pub enum Spot {
 /// Самая длинная строка: страница — не документ, а подробности — в заметке.
 const MAX_TEXT: usize = 2_000;
 const MAX_NOTE: usize = 100_000;
+/// Напоминают не больше чем за неделю и не больше пяти раз об одном деле.
+const MAX_BEFORE: u32 = 7 * 24 * 60;
+const MAX_REMIND: usize = 5;
 /// Дольше двух суток — это событие на несколько дней.
 const MAX_DUR: u32 = 2 * 24 * 60;
 
@@ -223,6 +232,21 @@ impl<'a> Desk<'a> {
         }
         let rest = self.get::<Note>(NOTE, id)?.map(|n| n.rest).unwrap_or_default();
         self.set(NOTE, id, &Note { text: words, rest })
+    }
+
+    /// Когда напомнить. `None` — как в общей настройке; у дня повтора — как у серии.
+    fn keep_remind(&mut self, id: &str, before: &Option<Vec<u32>>) -> Res<()> {
+        let Some(before) = before else { return self.unset(REMIND, id) };
+        let base: Option<Remind> = match split_day(id) {
+            Some((series, day)) => self.book().version(REMIND, series, day)?.and_then(|v| serde_json::from_value(v).ok()),
+            None => None,
+        };
+        let before = leads(before);
+        if base.is_some_and(|b| b.before == before) {
+            return self.unset(REMIND, id);
+        }
+        let rest = self.get::<Remind>(REMIND, id)?.map(|r| r.rest).unwrap_or_default();
+        self.set(REMIND, id, &Remind { before, rest })
     }
 
     /// Записывает всё, что поменялось, — разом.
@@ -340,7 +364,8 @@ impl<'a> Desk<'a> {
         let order = self.order_at(new.day, before.as_deref(), &new.id)?;
         self.set(ITEM, &new.id, &Item { kind: new.kind, text: words, ink: new.ink, ..Item::default() })?;
         self.set(PLACE, &new.id, &Place { day: new.day, order, ..Place::default() })?;
-        self.patch(&new.id, &Patch { time: Some(new.time), zone: Some(new.zone), dur: Some(new.dur), until: Some(new.until), ..Patch::default() })?;
+        let note = Some(new.note).filter(|n| !n.trim().is_empty());
+        self.patch(&new.id, &Patch { time: Some(new.time), zone: Some(new.zone), dur: Some(new.dur), until: Some(new.until), note, remind: new.remind.map(Some), ..Patch::default() })?;
         if let (true, Some(day), Kind::Task) = (new.top, new.day, new.kind) {
             self.make_top(day, &new.id)?;
         }
@@ -382,6 +407,8 @@ impl<'a> Desk<'a> {
                     until: r.until.or(n.until),
                     top: n.top,
                     repeat: None,
+                    note: n.note,
+                    remind: n.remind,
                 })?;
             }
             None => {
@@ -395,7 +422,7 @@ impl<'a> Desk<'a> {
                         self.take_to(&id, Some(to), order, w.how.was.is_some() && rule.is_none())?;
                     }
                 }
-                let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), note: None };
+                let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), note: None, remind: None };
                 if w.next { self.patch_next(&id, &p)? } else { self.patch(&id, &p)? }
             }
         }
@@ -413,7 +440,7 @@ impl<'a> Desk<'a> {
                 let when = words::when(day, self.clock.today());
                 let label = rule.as_ref().map(Rule::label);
                 let since = day.filter(|_| label.is_some() && day != page).map(|d| format!("с {}", words::day_month(d, self.clock.today())));
-                let time = time.map(|t| t.to_string().trim_start_matches('0').to_string()).map(|t| if t.starts_with(':') { format!("0{t}") } else { t });
+                let time = time.map(words::clock);
                 let ink = (ink != w.how.pen).then(|| if ink == Ink::Work { "рабочее" } else { "личное" }.to_string());
                 let said: Vec<String> = [Some(label.unwrap_or(when)), time, since, ink].into_iter().flatten().collect();
                 wrote.went = Some(Went { day, said: said.join(", ") });
@@ -435,6 +462,9 @@ impl<'a> Desk<'a> {
         apply(&mut item, &mut place, p)?;
         if let Some(note) = &p.note {
             self.keep_note(id, note)?;
+        }
+        if let Some(before) = &p.remind {
+            self.keep_remind(id, before)?;
         }
         // Дело с поясом могло перейти на соседнюю страницу — главным оно остаётся там.
         let now = self.book().here(&place).0;
@@ -497,6 +527,12 @@ impl<'a> Desk<'a> {
                 }
             }
             self.unset(NOTE, id)?;
+        }
+        if let Some(before) = &p.remind {
+            for key in self.since(REMIND, series, day)? {
+                self.put(REMIND, &key, before.as_ref().map(|b| serde_json::json!({ "before": leads(b) })))?;
+            }
+            self.unset(REMIND, id)?;
         }
         self.only_tasks(id, item.kind, page)
     }
@@ -593,7 +629,7 @@ impl<'a> Desk<'a> {
                 tops.push(key);
             }
         }
-        self.carry(id, to, &[ITEM, NOTE, MARK])?;
+        self.carry(id, to, &[ITEM, NOTE, REMIND, MARK])?;
         self.unset(PLACE, id)?;
         for key in &tops {
             self.unset(TOP, key)?;
@@ -833,6 +869,15 @@ fn apply(item: &mut Item, place: &mut Place, p: &Patch) -> Res<()> {
         place.until = until.filter(|u| item.kind == Kind::Event && place.day.is_some_and(|d| *u > d && days_between(d, *u) <= 366));
     }
     Ok(())
+}
+
+/// За сколько минут напомнить — по порядку и без лишнего.
+pub(crate) fn leads(before: &[u32]) -> Vec<u32> {
+    let mut out: Vec<u32> = before.iter().copied().filter(|m| *m <= MAX_BEFORE).collect();
+    out.sort_unstable();
+    out.dedup();
+    out.truncate(MAX_REMIND);
+    out
 }
 
 /// Изменение записи — событием журнала.

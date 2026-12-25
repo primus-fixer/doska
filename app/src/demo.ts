@@ -1,8 +1,8 @@
 // Демо в браузере (`npm run dev`): те же команды, что у приложения, но в памяти — для разработки экранов
 // без Tauri. Связи по Wi-Fi и облака здесь нет: разделы показывают, как они выглядят.
-import type { Api, LockStatus } from './api';
+import type { Api, LockStatus, Phone, RemindPrefs, Reminders } from './api';
 import { demoBackup, type CloudStatus, type LanView } from '@primus-fixer/kit/ui';
-import { demoBook, demoCount } from './demoBook';
+import { common, demoBook, demoCount } from './demoBook';
 import { NAME } from './ui';
 
 let pin: string | null = null;
@@ -49,6 +49,13 @@ const CLOUD_OFF: CloudStatus = {
   notice: null,
 };
 let cloud: CloudStatus = { ...CLOUD_OFF };
+
+// Разделы настроек — какими они бывают на телефоне: демо открыли с телефона или попросили `?phone`.
+const onPhone = typeof location !== 'undefined' && (new URLSearchParams(location.search).has('phone') || window.matchMedia('(pointer: coarse)').matches);
+let phone: Phone = { allowed: false, exact: true, free: false, maker: 'Xiaomi', pins: true, widgets: ['day'] };
+let prefs: RemindPrefs = { on: true, morning: null, evening: null, open: false };
+let computer = { tray: true, autostart: false, keys: 'Ctrl+Alt+D' as string | null, taken: false };
+const reminders = (): Reminders => ({ ...prefs, before: common.before, pin: !!pin, phone: onPhone ? { ...phone } : null, computer: onPhone ? null : { ...computer } });
 
 const now = () => Math.floor(Date.now() / 1000);
 const noSync = () => Promise.reject(new Error('В демо в браузере связи с другими устройствами нет'));
@@ -136,4 +143,32 @@ export const demo: Api = {
   about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
+  reminders: async () => reminders(),
+  remindersSet: async ({ prefs: p, before, keys, ...rest }) => {
+    if (p) prefs = p;
+    if (before) common.before = before;
+    computer = { ...computer, ...rest, ...(keys !== undefined && { keys: keys || null }) };
+    return reminders();
+  },
+  reminderTest: async () => {
+    throw 'В демо в браузере напоминаний нет';
+  },
+  outsideStyle: async () => undefined,
+  phone: async (what, name) => {
+    if (what === 'pin' && name) phone = { ...phone, widgets: [...new Set([...phone.widgets, name])] };
+    if (what === 'ask' || what === 'allow') phone = { ...phone, allowed: true };
+    if (what === 'battery') phone = { ...phone, free: true };
+  },
+  opened: async () => ({ day: '', what: '' }),
+  onOpened: quiet,
+  onChanged: quiet,
+  quickRead: async (q) => demoBook.lineRead('', q.text, null, { was: null, ...q }),
+  quickAdd: async (q) => {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const { day } = await demoBook.now();
+    const done = await demoBook.lineWrite({ id, text: q.text, new: { id, day, ink: q.pen }, next: false, how: { was: null, ...q, typing: false } }, null);
+    return { said: `Записано: ${done.went?.said ?? 'сегодня'}`, day };
+  },
+  quickFit: async () => undefined,
+  quickHide: async () => undefined,
 };

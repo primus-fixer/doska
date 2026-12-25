@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="doska_new">Новое дело</string>
+    <string name="doska_week">Неделя</string>
+    <string name="doska_blank">Откройте «Доску» — и здесь появятся ваши дела</string>
+    <string name="doska_share">Доска: новое дело</string>
+
+    <string name="doska_day_label">День</string>
+    <string name="doska_day_about">Дела на сегодня: отмечайте, не открывая «Доску»</string>
+    <string name="doska_line_label">Новая строка</string>
+    <string name="doska_line_about">Две ручки: возьмите одну и пишите</string>
+    <string name="doska_date_label">Число</string>
+    <string name="doska_date_about">Отрывной календарь: число и сколько осталось</string>
+    <string name="doska_next_label">Дальше</string>
+    <string name="doska_next_about">Ближайшее дело и через сколько оно</string>
+    <string name="doska_week_label">Неделя</string>
+    <string name="doska_week_about">Семь дней: сколько в каждом дел и события на несколько дней</string>
+
+    <color name="doska_blank">#FFFDFDFB</color>
+    <color name="doska_blank_ink">#FF4F5D68</color>
+
+    <!-- Видна ли светлая и тёмная картинка: 0 — видна, 2 — нет. В тёмной теме телефона — наоборот (values-night). -->
+    <integer name="doska_when_light">0</integer>
+    <integer name="doska_when_dark">2</integer>
+
+    <!-- Быстрый ввод поверх главного экрана. -->
+    <style name="DoskaQuick" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#FF2443A0</item>
+    </style>
+</resources>

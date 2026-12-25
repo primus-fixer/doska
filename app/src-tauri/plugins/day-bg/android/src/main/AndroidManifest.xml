@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Напоминание — точно в срок: ежедневнику Android 13 и новее разрешает это при установке, до 12-го — другим разрешением. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
+    <!-- Всё здесь работает в процессе «:day», без окна «Доски» и когда она закрыта. Разрешение на запуск после перезагрузки — в
+         kit (tauri-plugin-kit-bg). -->
+    <application>
+        <receiver
+            android:name="io.github.primusfixer.doska.day.DayReceiver"
+            android:exported="false"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Строка ввода поверх главного экрана: из виджета, по долгому нажатию на значок и из «Поделиться». -->
+        <activity
+            android:name="io.github.primusfixer.doska.day.QuickActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/doska_share"
+            android:launchMode="singleTask"
+            android:process=":day"
+            android:taskAffinity=""
+            android:theme="@style/DoskaQuick"
+            android:windowSoftInputMode="stateVisible|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.DayWidget"
+            android:exported="false"
+            android:label="@string/doska_day_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_day" />
+        </receiver>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.LineWidget"
+            android:exported="false"
+            android:label="@string/doska_line_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_line" />
+        </receiver>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.DateWidget"
+            android:exported="false"
+            android:label="@string/doska_date_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_date" />
+        </receiver>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.NextWidget"
+            android:exported="false"
+            android:label="@string/doska_next_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_next" />
+        </receiver>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.WeekWidget"
+            android:exported="false"
+            android:label="@string/doska_week_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_week" />
+        </receiver>
+    </application>
+</manifest>

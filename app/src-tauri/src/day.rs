@@ -1,14 +1,16 @@
 //! Страница дня: команды экранов. Чтение и правки — в ядре (`doska_core::book`, `doska_core::edit`), здесь — часы,
 //! «Вернуть» и блокировка: пока «Доска» закрыта PIN-кодом, каждая команда отвечает `locked`.
 
+use crate::ring::clock;
 use crate::{AppState, Res};
 use doska_core::book::{Book, DaySum, Deleted, Line, Page, Reading};
-use doska_core::clock::{add_days, Clock, Hm};
+use doska_core::clock::{add_days, Hm};
 use doska_core::edit::{Change, Desk, NewLine, Patch, Spot, Written, Wrote};
 use doska_core::parse::Read;
 use doska_core::records::State as Mark;
+use doska_core::remind::{self, Why};
 use doska_core::repeat::Rule;
-use doska_core::{Date, Store};
+use doska_core::Date;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::State;
@@ -28,6 +30,8 @@ pub struct Now {
     left: usize,
     /// …и всё ли оно вчерашнее: «Вчера осталось 3» или «С прошлых дней осталось 5».
     yesterday: bool,
+    /// За сколько минут напоминать о деле со временем, если у него нет своего.
+    before: Vec<u32>,
 }
 
 /// Действие сделано; `undo` — его номер для «Вернуть» (`null` — ничего не поменялось).
@@ -40,10 +44,6 @@ pub struct Done {
     wrote: Wrote,
 }
 
-fn clock(state: &AppState, st: &Store) -> Clock {
-    let zone = state.zone.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    Clock::here(zone.as_deref(), Book::day_start(st))
-}
 
 /// Читает записи.
 fn read<T>(state: &AppState, f: impl FnOnce(Book) -> Res<T>) -> Res<T> {
@@ -64,6 +64,9 @@ fn act_with(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -
     let (change, wrote) = f(&mut Desk::new(&mut st, &clock))?;
     let line = change.line.clone();
     let undo = lock(&state.history).push(change, session);
+    if undo.is_some() {
+        state.bell.ring(Why::Edit);
+    }
     Ok(Done { undo, line, wrote })
 }
 
@@ -75,13 +78,18 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[tauri::command]
 pub fn now(state: State<'_, AppState>, zone: Option<String>) -> Res<Now> {
     if zone.is_some() {
-        *lock(&state.zone) = zone;
+        let mut was = lock(&state.zone);
+        if *was != zone {
+            *was = zone;
+            drop(was);
+            state.bell.ring(Why::Clock);
+        }
     }
     read(&state, |b| {
         let (c, left) = (b.clock, b.leftovers()?);
         let before = add_days(c.today(), -1);
         let yesterday = left.iter().all(|l| l.day == Some(before));
-        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday })
+        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday, before: remind::common(b.store()) })
     })
 }
 
@@ -188,6 +196,7 @@ pub fn undo(state: State<'_, AppState>, number: Option<u64>) -> Res<bool> {
     let Some(change) = lock(&state.history).take(number) else { return Ok(false) };
     let clock = clock(&state, &st);
     Desk::new(&mut st, &clock).undo(&change)?;
+    state.bell.ring(Why::Edit);
     Ok(true)
 }
 

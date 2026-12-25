@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Виджет целиком. Углы обрезает сам главный экран (Android 12 и новее) по этому фону. Светлая и тёмная картинки лежат
+     рядом: какую показать, решают числа из values и values-night, когда телефон меняет тему. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/doska_clip"
+    android:clipToOutline="true"
+    tools:targetApi="31">
+
+    <FrameLayout
+        android:id="@+id/doska_any"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <FrameLayout
+        android:id="@+id/doska_light"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="@integer/doska_when_light" />
+
+    <FrameLayout
+        android:id="@+id/doska_dark"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="@integer/doska_when_dark" />
+</FrameLayout>

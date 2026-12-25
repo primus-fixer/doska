@@ -1,7 +1,7 @@
 // Полочка под страницей: ручка в руке, а пока пишут — вид строки, время, главное, другой день, «Подробнее» и то, что
 // понято из слов.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Ink, Kind, Read } from '../api';
+import type { Ink, Kind, Part, Read } from '../api';
 import * as book from '../book';
 import { clock, toMin, toTime } from '../dates';
 import { useDeskContext } from '../desk';
@@ -32,9 +32,9 @@ const Chalk = () => (
   </svg>
 );
 
-/** Понятое из строки: нажали — слова остаются текстом, а подсказанный цвет не меняется. */
-function Got({ got, bare }: { got: Read; bare: boolean }) {
-  const desk = useDeskContext();
+/** Понятое из строки: нажали — слова остаются текстом, а подсказанный цвет не меняется. `reasons` — места хватает сказать и
+ * почему. */
+export function Got({ got, bare, reasons, onRefuse }: { got: Read; bare: boolean; reasons: boolean; onRefuse: (p: Part) => void }) {
   return (
     <div className="got" role="group" aria-label="Понято из строки">
       <span className="small">{bare ? 'А что сделать?' : 'Понято:'}</span>
@@ -48,14 +48,42 @@ function Got({ got, bare }: { got: Read; bare: boolean }) {
             className={`tag ${p.what === 'ink' ? got.ink : 'own'}`}
             title={why ? `${why}. Нажмите, чтобы ${undo}` : `Нажмите, чтобы ${undo}`}
             aria-label={`${[p.label, why].filter(Boolean).join(', ')}: ${undo}`}
-            onClick={() => desk.refuse(p)}
+            onClick={() => onRefuse(p)}
           >
             <span>{p.label}</span>
-            {why && desk.wide && <span className="why">{why}</span>}
+            {why && reasons && <span className="why">{why}</span>}
             <Icon name="x" size={14} stroke={2} />
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Ручка в руке: две ручки, два мелка или обычный переключатель kit. */
+export function Pens({ ink, onPick }: { ink: Ink; onPick: (ink: Ink) => void }) {
+  const { pens } = look();
+  if (!pens)
+    return (
+      <Seg
+        small
+        label="Чем писать"
+        value={ink}
+        options={[
+          ['own', 'Личное', 'own'],
+          ['work', 'Рабочее', 'work'],
+        ]}
+        onChange={onPick}
+      />
+    );
+  return (
+    <div className="pens" role="group" aria-label="Чем писать">
+      {(['own', 'work'] as Ink[]).map((k) => (
+        <button key={k} type="button" className={`pen ${k}${ink === k ? ' on' : ''}`} aria-pressed={ink === k} onClick={() => onPick(k)}>
+          {pens === 'pen' ? <Pen /> : <Chalk />}
+          <span>{INK[k]}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -82,7 +110,6 @@ export function Tray() {
     el.scrollLeft += b.left + b.width / 2 - a.left - a.width / 2;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pane]);
-  const { pens } = look();
   // Дела без дня лежат рядом с неделей: отсюда их ставят на день, сюда же возвращают.
   const undated = desk.wide && desk.tab === 'week' && !line;
 
@@ -102,7 +129,7 @@ export function Tray() {
 
   return (
     <div className={`tray${line ? ' busy' : ''}`} onMouseDown={keepFocus}>
-      {line && !!edit?.got?.parts.length && <Got got={edit.got} bare={edit.bare} />}
+      {line && !!edit?.got?.parts.length && <Got got={edit.got} bare={edit.bare} reasons={desk.wide} onRefuse={desk.refuse} />}
       {line && pane === 'time' && (
         <div className="times" role="group" aria-label="Время" ref={times}>
           {TIMES.map((t) => (
@@ -122,27 +149,7 @@ export function Tray() {
         </div>
       )}
       <div className="tray-row">
-        {pens ? (
-          <div className="pens" role="group" aria-label="Чем писать">
-            {(['own', 'work'] as Ink[]).map((k) => (
-              <button key={k} type="button" className={`pen ${k}${ink === k ? ' on' : ''}`} aria-pressed={ink === k} onClick={() => desk.setInk(k)}>
-                {pens === 'pen' ? <Pen /> : <Chalk />}
-                <span>{INK[k]}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <Seg
-            small
-            label="Чем писать"
-            value={ink}
-            options={[
-              ['own', 'Личное', 'own'],
-              ['work', 'Рабочее', 'work'],
-            ]}
-            onChange={desk.setInk}
-          />
-        )}
+        <Pens ink={ink} onPick={desk.setInk} />
         {line ? (
           <div className="tools">
             {desk.wide ? (

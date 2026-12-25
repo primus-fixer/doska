@@ -10,6 +10,7 @@ import CloudSection from './Cloud';
 import DaySection from './DayPrefs';
 import DeletedSection from './Deleted';
 import LookSection from './Look';
+import { QuickSection, RemindSection, WidgetSection, useReminders } from './Reminders';
 import SecuritySection, { type Security } from './Security';
 import WifiSection from './Wifi';
 
@@ -39,6 +40,7 @@ const METHOD: Record<string, string> = {
 export default function Settings({ prefs, setPrefs, theme, strike, setStrike, guess, setGuess, security }: Props) {
   const desk = useDeskContext();
   const [about, setAbout] = useState<About | null>(null);
+  const reminders = useReminders();
   useEffect(() => {
     api.about().then(setAbout, (e) => desk.say(message(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,6 +54,9 @@ export default function Settings({ prefs, setPrefs, theme, strike, setStrike, gu
         <h1 className="screen-title">Настройки</h1>
         <LookSection prefs={prefs} setPrefs={setPrefs} theme={theme} />
         <DaySection strike={strike} setStrike={setStrike} guess={guess} setGuess={setGuess} />
+        <RemindSection state={reminders} />
+        <WidgetSection state={reminders} />
+        <QuickSection state={reminders} />
         <SecuritySection sec={security} />
         <WifiSection onSynced={reload} />
         <CloudSection />

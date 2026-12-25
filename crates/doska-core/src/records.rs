@@ -9,6 +9,7 @@
 //! | [`PLACE`] | строка | день, последний день события, время и пояс, длительность, место на странице |
 //! | [`MARK`] | строка | сделано или вычеркнуто, день и точное время отметки |
 //! | [`NOTE`] | строка | заметка к делу |
+//! | [`REMIND`] | строка | за сколько минут напомнить |
 //! | [`TRACE`] | строка + `/` + страница | дело ушло с этой страницы: остаётся «→ 26 декабря» |
 //! | [`GONE`] | строка | удалено |
 //! | [`TOP`] | страница + `/` + 1–3 | какое дело здесь главное |
@@ -18,7 +19,7 @@
 //! **Повтор** — одна серия, а не много дел. У строки каждого дня свой постоянный номер — `серия@день`: отмеченная на двух
 //! устройствах, она не двоится. Поля, которые поменяли «только у этого», лежат в записях с её номером, и только они: всё
 //! остальное день берёт у серии. «Это и следующие» — запись с номером `серия/день`: у каждого дня действует та, что
-//! началась последней. Самые первые текст и заметка серии лежат под её номером без дня.
+//! началась последней. Самые первые текст, заметка и напоминания серии лежат под её номером без дня.
 //!
 //! Поля, которых эта версия не знает, сохраняются при правке ([`Rest`]): телефон и компьютер обновляются не в один день.
 
@@ -32,6 +33,7 @@ pub const ITEM: &str = "item";
 pub const PLACE: &str = "place";
 pub const MARK: &str = "mark";
 pub const NOTE: &str = "note";
+pub const REMIND: &str = "remind";
 pub const TRACE: &str = "trace";
 pub const GONE: &str = "gone";
 pub const TOP: &str = "top";
@@ -118,6 +120,15 @@ pub struct Mark {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     pub text: String,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// Когда напомнить. Записи нет — как в общей настройке ([`crate::remind`]); пустой список — не напоминать.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Remind {
+    /// За сколько минут: 0 — в срок. У дела без времени — считая от утра этого дня.
+    pub before: Vec<u32>,
     #[serde(flatten)]
     pub rest: Rest,
 }
@@ -242,6 +253,8 @@ mod tests {
         assert_eq!(serde_json::to_value(serde_json::from_value::<Trace>(trace.clone()).unwrap()).unwrap(), trace);
         let day: Date = "2026-12-24".parse().unwrap();
         assert_eq!((top_id(day, 2), trace_id("7f3a", day)), ("2026-12-24/2".into(), "7f3a/2026-12-24".into()));
+        let remind = json!({"before": [0, 60]});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Remind>(remind.clone()).unwrap()).unwrap(), remind);
         let repeat = json!({"rule": {"every": "week", "days": [2]}, "time": "09:00", "dur": 30, "order": "a3"});
         assert_eq!(serde_json::to_value(serde_json::from_value::<Repeat>(repeat.clone()).unwrap()).unwrap(), repeat);
         assert_eq!((day_id("7f3a", day), since_id("7f3a", day)), ("7f3a@2026-12-24".into(), "7f3a/2026-12-24".into()));

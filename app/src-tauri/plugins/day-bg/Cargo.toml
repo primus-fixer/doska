@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-doska-day"
+description = "«Доска» без окна на Android: напоминания с кнопками, виджеты и быстрый ввод"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+# Ключ links нужен сборке Tauri: по нему она находит Android-часть модуля и подключает её к приложению.
+links = "tauri-plugin-doska-day"
+
+[dependencies]
+tauri = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

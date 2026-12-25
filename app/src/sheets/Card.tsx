@@ -8,8 +8,10 @@ import { asNew, useDeskContext } from '../desk';
 import { MarkButton } from '../page/Line';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
 import { KINDS } from '../page/Tray';
+import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
+import { RemindPane } from './Remind';
 import { RepeatPane } from './Repeat';
 import { Sheet } from './Sheet';
 
@@ -26,7 +28,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const [scope, setScope] = useState<'one' | 'next'>('one');
   const [text, setText] = useState(line?.text ?? '');
   const [note, setNote] = useState(line?.note ?? '');
-  const [pane, setPane] = useState<'day' | 'until' | 'repeat' | null>(null);
+  const [pane, setPane] = useState<'day' | 'until' | 'repeat' | 'remind' | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   // Что напечатано, но ещё не записано.
   const typed = useRef<{ patch: Patch; timer?: number }>({ patch: {} });
@@ -51,6 +53,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
 
   if (!line) return null;
 
+  const common = desk.now?.before ?? [0];
   const next = !!line.repeat && scope === 'next';
   const put = (p: Partial<Line>, patch: Patch = p as Patch) => {
     setLine({ ...line, ...p });
@@ -83,6 +86,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const close = () => {
     flush();
     const words = text.trim();
+    if (!fresh || words) desk.timed(line.time);
     const add = async () => {
       const done = await api.lineAdd(asNew(line, words, null), session);
       return note.trim() ? api.lineChange(done.line ?? id, { note }, !!line.repeat, session) : done;
@@ -100,7 +104,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const time = zoned?.time ?? line.time ?? '';
   const setTime = (t: string) => put({ time: t || null, zoned: t && zoned ? { ...zoned, time: t } : null }, { time: t || null });
   const setZone = (z: string) => put({ zoned: z && time ? { day, time, zone: z } : null }, { time: time || null, zone: z || null });
-  const box = (key: 'day' | 'until' | 'repeat', words: string, icon = 'calendar') => (
+  const box = (key: 'day' | 'until' | 'repeat' | 'remind', words: string, icon = 'calendar') => (
     <button type="button" className="input datebox" aria-expanded={pane === key} onClick={() => setPane(pane === key ? null : key)}>
       <span>{words}</span>
       <Icon name={icon} size={18} />
@@ -216,6 +220,12 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
             {box('repeat', line.repeat?.label ?? 'без повтора', 'repeat')}
           </div>
         )}
+        {day && line.kind !== 'note' && (
+          <div className="field">
+            <span>Напомнить</span>
+            {box('remind', remindText(leadsOf(line, common), !!line.time), 'bell')}
+          </div>
+        )}
       </div>
       {away && (
         <p className="small muted">
@@ -241,6 +251,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           {line.repeat && !fresh && <p className="small muted">Повтор меняется с этого дня. Прошлые страницы остаются, как были.</p>}
         </>
       )}
+      {pane === 'remind' && day && line.kind !== 'note' && <RemindPane line={line} common={common} onPick={(remind) => put({ remind })} />}
       {pane === 'until' && day && (
         <>
           <MiniMonth

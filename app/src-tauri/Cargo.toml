@@ -13,18 +13,23 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# Значок рядом с часами: закрытое окно не выключает «Доску».
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
 doska-core = { path = "../../crates/doska-core" }
-# Общий модуль kit 0.15.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
-# вход по PIN-коду, обмен по Wi-Fi, облако и резервные копии в приложении, обновления.
-kit-core = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
-kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
-kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1", features = ["backup"] }
+# Общий модуль kit 0.16.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
+# вход по PIN-коду, обмен по Wi-Fi, облако и резервные копии в приложении, значок в трее, обновления.
+kit-core = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf", features = ["backup", "tray"] }
 # Обновления: новая версия из выпусков на GitHub — «Доступна версия X — Обновить».
-tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "1b8480654c69b82f129fcbd3dbc62d74339e28b1" }
+tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+# Код без окна на Android: приёмники в своём процессе зовут `nowindow::answer`.
+tauri-plugin-kit-bg = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+# Напоминания с кнопками, виджеты и быстрый ввод на Android (на компьютере — пусто).
+tauri-plugin-doska-day = { path = "plugins/day-bg" }
 # Облако: страница Яндекс ID, где создают пароль приложения, открывается в браузере.
 tauri-plugin-opener = "2"
 
@@ -39,3 +44,13 @@ tauri-plugin-barcode-scanner = "2"
 tauri-plugin-single-instance = "2"
 # Папка резервных копий выбирается в окне системы.
 tauri-plugin-dialog = "2"
+# «Запускаться вместе с компьютером» — сразу значком рядом с часами.
+tauri-plugin-autostart = "2"
+# Сочетание клавиш для окошка быстрого ввода.
+tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Уведомления Windows с кнопками.
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Notifications"] }
+# Её зовёт макрос `implement`, которым описан приём нажатий.
+windows-core = "0.62"

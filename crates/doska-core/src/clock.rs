@@ -19,7 +19,7 @@ pub struct Hm(u16);
 pub const DAY: u16 = 24 * 60;
 
 impl Hm {
-    pub fn new(minutes: u16) -> Hm {
+    pub const fn new(minutes: u16) -> Hm {
         Hm(minutes % DAY)
     }
 
@@ -109,6 +109,16 @@ impl Clock {
         date.at((time.0 / 60) as i8, (time.0 % 60) as i8, 0, 0)
     }
 
+    /// Точное время строки, которая стоит на странице `day` в `time`: секунды Unix.
+    pub fn unix(&self, day: Date, time: Hm) -> i64 {
+        self.zone.to_ambiguous_zoned_datetime(self.moment(day, time)).compatible().map_or(0, |z| z.timestamp().as_second())
+    }
+
+    /// Те же часы в другой момент — секунды Unix.
+    pub fn moved(&self, unix: i64) -> Clock {
+        Clock { now: Timestamp::from_second(unix).unwrap_or(self.now), ..self.clone() }
+    }
+
     /// Где стоит здесь то, что записано на `day` в `time` по часам пояса `zone`. Пояс не нашёлся — как записано.
     pub fn from_zone(&self, day: Date, time: Hm, zone: &str) -> (Date, Hm) {
         let Ok(tz) = TimeZone::get(zone) else { return (day, time) };
@@ -178,6 +188,11 @@ mod tests {
         assert!(c.rank(hm("1:00")) > c.rank(hm("23:30")));
         assert_eq!(at("23:59", 0).till_next_day(), 60);
         assert_eq!(at("23:59", 3).till_next_day(), 60 + 3 * 3600);
+        // Час ночи на странице 25-го — это уже 26-е число.
+        let c = at("12:00", 3);
+        assert_eq!(c.unix(date(2026, 12, 25), hm("12:00")), c.now.as_second());
+        assert_eq!(c.unix(date(2026, 12, 25), hm("1:00")) - c.now.as_second(), 13 * 3600);
+        assert_eq!((c.moved(c.unix(date(2026, 12, 25), hm("1:00"))).today(), c.moved(c.now.as_second() + 60).time()), (date(2026, 12, 25), hm("12:01")));
     }
 
     #[test]

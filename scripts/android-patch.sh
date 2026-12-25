@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Своя донастройка Android-проекта «Доски» — после общей из kit (название, иконки, разрешения сети, запрет копии
-# Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут, а значки
-# строки состояния видно в любой теме «Доски».
+# Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут, страница не
+# заходит под часы, а значки строки состояния видно в любой теме «Доски».
 #
 #   bash scripts/android-patch.sh <gen/android>
 set -euo pipefail
@@ -35,6 +35,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
+import androidx.core.view.DisplayCutoutCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -46,12 +47,14 @@ class MainActivity : TauriActivity() {
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
       val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
       view.setPadding(0, 0, 0, keyboard)
+      val left = WindowInsetsCompat.Builder(insets)
       // Место под клавиатуру и полосу навигации уже отдано — странице о них не говорим, иначе отступ выйдет двойным.
-      if (keyboard == 0) insets
-      else WindowInsetsCompat.Builder(insets)
-        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
-        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
-        .build()
+      if (keyboard > 0) left.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
+      // Старые WebView рассказывают странице только о вырезе камеры, и на телефоне без выреза она заходила под часы. Поэтому
+      // строку состояния и полосу навигации называем им вырезом; новым это то же самое, что они знают и так.
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val safe = Insets.of(bars.left, bars.top, bars.right, if (keyboard > 0) 0 else bars.bottom)
+      left.setDisplayCutout(DisplayCutoutCompat(safe, null, null, null, null, Insets.NONE)).build()
     }
   }
 

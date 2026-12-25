@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пока виджет не нарисован или «Доску» ещё не открывали. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/doska_blank"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/doska_blank">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="12dp"
+        android:text="@string/doska_blank"
+        android:textColor="@color/doska_blank_ink"
+        android:textSize="14sp" />
+</FrameLayout>
