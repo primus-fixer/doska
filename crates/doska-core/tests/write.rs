@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use doska_core::book::{Book, Colours, Line, Reading};
 use doska_core::clock::Clock;
-use doska_core::edit::{Desk, NewLine, Patch, Written, Wrote};
+use doska_core::edit::{Desk, NewLine, Patch, SubEdit, Written, Wrote};
 use doska_core::records::{Ink, Kind, State};
 use doska_core::Store;
 
@@ -124,18 +124,22 @@ fn the_screen_and_the_core_speak_the_same_json() {
     let dir = Tmp::new();
     let (st, c) = (dir.store("a"), Clock::at(NOON, 0));
     let b = Book::new(&st, &c);
-    let read = b.read("каждый вторник в 9 отправить смету", &id(1), Some(d(DAY)), &how(), Colours::default().of(&b).unwrap()).unwrap();
+    let read = b.read("каждый вторник в 9 отправить смету #Отдел", &id(1), Some(d(DAY)), &how(), Colours::default().of(&b).unwrap()).unwrap();
     assert_eq!(
         serde_json::to_value(read).unwrap(),
         json!({
             "text": "отправить смету", "day": "2026-12-29", "until": null, "time": "09:00", "zone": null, "dur": null, "repeat": {"every": "week", "days": [2]}, "kind": null, "ink": "work", "top": false,
+            "tags": ["Отдел"],
             "parts": [
                 {"what": "repeat", "label": "каждый вторник", "words": ["каждый вторник"]},
                 {"what": "time", "label": "9:00", "words": ["в 9"]},
+                {"what": "tag", "label": "#Отдел", "words": ["#отдел"]},
                 {"what": "ink", "label": "рабочее", "words": ["цвет рабочее"], "why": "смету"},
             ],
         })
     );
+    let edits: Vec<SubEdit> = serde_json::from_value(json!([{"text": "Подписать"}, {"done": true}, "gone"])).unwrap();
+    assert_eq!(edits, [SubEdit::Text("Подписать".into()), SubEdit::Done(true), SubEdit::Gone]);
 }
 
 /// Готовую строку правят: понимаются только новые слова, а перенос оставляет след.
