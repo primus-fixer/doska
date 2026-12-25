@@ -267,7 +267,7 @@ def main(apk):
     adb("logcat", "-c")
     launch(page)
     check("«Доска» открылась", page.today() == "2026-12-25", page.today())
-    print("  ", sh("dumpsys webviewupdate | grep -m1 'Current WebView'").strip())
+    print("  ", sh("dumpsys webviewupdate | grep -m1 'Current WebView package'").strip())
     room = page.js("(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;height:env(safe-area-inset-top)'; document.body.append(d); const h = d.offsetHeight; d.remove(); return h })()")
     check("страница не заходит под строку состояния", room >= 20, room)
     for text, pen in [("Купить ёлку", "own"), ("Согласовать спецификацию", "work"), ("в 11 Созвон с монтажниками", "work"), ("Ответить проектировщикам про кабель и шкафы", "work"), ("Позвонить в автосервис", "own")]:
