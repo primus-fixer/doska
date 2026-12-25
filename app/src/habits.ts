@@ -1,6 +1,6 @@
 // Привычки: что показать. Сколько раз привычка была нужна и какая у неё серия, считает ядро.
 import type { Amount, Habit, Often } from './api';
-import { SHORT, plural, weekday, type Day } from './dates';
+import { plural, weekday, type Day } from './dates';
 
 export const EVERY: number[] = [1, 2, 3, 4, 5, 6, 7];
 
@@ -31,19 +31,6 @@ export function marked(h: Habit, day: Day, amount: Amount): Habit {
     done: [...h.done.filter((d) => d !== day), ...(n >= of ? [day] : [])],
     counts: of > 1 ? [...h.counts.filter((c) => c.day !== day), ...(n ? [{ day, n, of }] : [])] : h.counts,
   };
-}
-
-const WHEN = ['по понедельникам', 'по вторникам', 'по средам', 'по четвергам', 'по пятницам', 'по субботам', 'по воскресеньям'];
-
-/** «каждый день», «пн, ср, пт», «4 раза в неделю». */
-export function oftenText(o: Often): string {
-  if ('times' in o) return `${o.times} ${plural(o.times, 'раз', 'раза', 'раз')} в неделю`;
-  const { days } = o;
-  if (days.length === 7) return 'каждый день';
-  if (days.length === 1) return WHEN[days[0] - 1];
-  // Подряд — от и до: «пн–пт».
-  if (days.length > 2 && days[days.length - 1] - days[0] === days.length - 1) return `${SHORT[days[0] - 1]}–${SHORT[days[days.length - 1] - 1]}`;
-  return days.map((d) => SHORT[d - 1]).join(', ');
 }
 
 /** «18 из 25»; пока ни разу не была нужна — просто сколько отмечено. */
