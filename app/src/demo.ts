@@ -50,8 +50,8 @@ const CLOUD_OFF: CloudStatus = {
 };
 let cloud: CloudStatus = { ...CLOUD_OFF };
 
-// `?phone` — показать разделы настроек, какими они бывают на телефоне.
-const onPhone = typeof location !== 'undefined' && new URLSearchParams(location.search).has('phone');
+// Разделы настроек — какими они бывают на телефоне: демо открыли с телефона или попросили `?phone`.
+const onPhone = typeof location !== 'undefined' && (new URLSearchParams(location.search).has('phone') || window.matchMedia('(pointer: coarse)').matches);
 let phone: Phone = { allowed: false, exact: true, free: false, maker: 'Xiaomi', pins: true, widgets: ['day'] };
 let prefs: RemindPrefs = { on: true, morning: null, evening: null, open: false };
 let computer = { tray: true, autostart: false, keys: 'Ctrl+Alt+D' as string | null, taken: false };
