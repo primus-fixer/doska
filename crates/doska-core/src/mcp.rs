@@ -35,7 +35,7 @@ pub const SERVER: Server = Server { name: "doska", title: "Доска", instruct
 pub const EXTENSION: Extension = Extension {
     display_name: "Доска",
     description: "Ежедневник «Доска»: что на дне и на неделе, поиск; новые дела, перенос и отметки — если запись разрешена.",
-    long_description: "Расширение запускает «Доску» на этом компьютере в режиме коннектора. Claude видит только то, что запросит по вашей просьбе. Удалять дела он не может, а всё, что записал, возвращается в «Доске» одной кнопкой. Включается в «Доске»: Настройки → Claude; запись — отдельно, там же.",
+    long_description: "Расширение запускает «Доску» на этом компьютере в режиме коннектора. Claude видит только то, что запросит по вашей просьбе, — это уходит в Anthropic вместе с разговором. Удалять дела он не может, а всё, что записал, возвращается в «Доске» одной кнопкой. Включается в «Доске»: Настройки → Claude; запись — отдельно, там же.",
     author: "Доска",
     keywords: &["planner", "tasks", "calendar"],
     dir_env: "DOSKA_DIR",
@@ -90,7 +90,7 @@ pub fn tools() -> Vec<Tool> {
         write(
             "add_line",
             "Записать",
-            "Записывает дело, событие или заметку. Дату, время, повтор и метку можно написать прямо в тексте, как человек пишет на странице: «завтра в 15 созвон #объект», «каждый вторник в 9 планёрка», «командировка с 28 по 30 декабря». Или задать полями — тогда эти слова в тексте остаются текстом. Без даты — на сегодня. В ответе — как записалось: проверьте день и время.",
+            "Записывает дело, событие или заметку. Дату, время, повтор и метку можно написать прямо в тексте, как человек пишет на странице: «завтра в 15 созвон #объект», «каждый вторник в 9 планёрка», «командировка с 28 по 30 декабря». Или задать полями — тогда эти слова в тексте остаются текстом; повтор задаётся только словами, а day при нём — с какого дня. Без даты — на сегодня. В ответе — как записалось: проверьте день и время.",
             json!({
                 "type": "object",
                 "properties": {
@@ -105,7 +105,7 @@ pub fn tools() -> Vec<Tool> {
                     "note": { "type": "string", "description": "Заметка к делу: адрес, ссылка, подробности" },
                     "subs": { "type": "array", "items": { "type": "string" }, "maxItems": 50, "description": "Подпункты дела" },
                     "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 10, "description": "Метки без #" },
-                    "remind": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 10080 }, "maxItems": 5, "description": "За сколько минут напомнить: [60, 0] — за час и в срок, [] — не напоминать; без него — как настроено" }
+                    "remind": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 10080 }, "maxItems": 5, "description": "За сколько минут напомнить: [60, 0] — за час и в срок, [] — не напоминать; у дела без времени — считая от 9:00; без него — как настроено" }
                 },
                 "required": ["text"],
                 "additionalProperties": false
@@ -478,7 +478,9 @@ fn add(desk: &mut Desk, colours: &mut Colours, new: New) -> Res<Did> {
     let kind = new.kind.unwrap_or(if new.until.is_some() { Kind::Event } else { Kind::Task });
     // Что задано полем, в тексте уже не ищем: «отчёт за 25.12» с day — это текст.
     let fixed = |w: What| match w {
-        What::Day | What::Repeat => new.day.is_some() || new.until.is_some(),
+        What::Day => new.day.is_some() || new.until.is_some(),
+        // Повтор задаётся только словами; `day` тогда — с какого дня.
+        What::Repeat => new.until.is_some() || day.is_none(),
         What::Time | What::Zone => new.time.is_some(),
         What::Dur => new.minutes.is_some(),
         What::Kind => new.kind.is_some(),
@@ -511,16 +513,14 @@ fn add(desk: &mut Desk, colours: &mut Colours, new: New) -> Res<Did> {
     let how = Reading { skip, pen: new.whose.unwrap_or_default(), guess: new.whose.is_none(), ..Reading::default() };
     let (id, wrote) = desk.put_written(Written { id, text: new.text, new: Some(row), next: false, how }, colours)?;
     let l = named(desk, &id)?;
-    let mut full = wrote.full;
-    if new.main && l.kind == Kind::Task && l.top == 0 {
-        full = match l.day {
-            Some(day) => !desk.make_top(day, &id)?,
-            None => true,
-        };
-    }
     let mut but = Vec::new();
-    if full {
-        but.push("главным не стало: главных дел на этот день уже три, а у дела без даты главного нет");
+    if wrote.full || new.main && l.top == 0 {
+        match l.day {
+            _ if l.kind != Kind::Task => but.push("главным бывает только дело"),
+            None => but.push("главным не стало: главное выбирают на день, а у этого дела даты нет"),
+            Some(day) if wrote.full || !desk.make_top(day, &id)? => but.push("главным не стало: главных дел на этот день уже три"),
+            _ => {}
+        }
     }
     let subs = tidy_all(&new.subs);
     if l.kind == Kind::Task {
@@ -578,7 +578,8 @@ fn move_lines(desk: &mut Desk, m: Move) -> Res<Did> {
             if time.is_some() && named(desk, id)?.day.is_none() {
                 return Err("У дела без даты нет и времени: укажите day".into());
             }
-            desk.patch(id, &Patch { time: Some(time), ..Patch::default() })?;
+            // Время — местное: прежний пояс дела к нему не относится.
+            desk.patch(id, &Patch { time: Some(time), zone: Some(None), ..Patch::default() })?;
         }
     }
     let clock = desk.clock();
@@ -605,7 +606,10 @@ fn mark(desk: &mut Desk, m: Marked) -> Res<Did> {
         if m.status == Status::Dropped {
             return Err("Подпункт бывает только сделан или нет".into());
         }
-        desk.put_sub(&m.id, n, &SubEdit::Done(m.status == Status::Done), false)?;
+        // Уже отмечен — время отметки не меняем.
+        if sub.done != (m.status == Status::Done) {
+            desk.put_sub(&m.id, n, &SubEdit::Done(m.status == Status::Done), false)?;
+        }
         format!("{} {} у {}", if m.status == Status::Done { "отметил подпункт" } else { "снял отметку с подпункта" }, quoted(&sub.text), quoted(&l.text))
     } else {
         let (state, verb) = match m.status {
@@ -613,7 +617,9 @@ fn mark(desk: &mut Desk, m: Marked) -> Res<Did> {
             Status::Dropped => (Some(State::Dropped), "вычеркнул"),
             Status::Open => (None, "снял отметку с"),
         };
-        desk.put_mark(&m.id, state)?;
+        if l.state != state {
+            desk.put_mark(&m.id, state)?;
+        }
         format!("{verb} {}", quoted(&l.text))
     };
     Ok((Some(m.id), said, None))

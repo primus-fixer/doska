@@ -86,7 +86,7 @@ export default function ClaudeSection() {
       </ul>
       <Switch
         label="Подключение для Claude"
-        hint={`Claude видит только то, что запросит по вашей просьбе. Пока «${NAME}» закрыта PIN-кодом, он не видит ничего`}
+        hint={`Claude видит только то, что запросит по вашей просьбе, — это уходит в Anthropic вместе с разговором. Пока «${NAME}» закрыта PIN-кодом, он не видит ничего`}
         on={on}
         set={(on) => set(on, write, on ? 'Claude может читать' : 'Подключение для Claude выключено')}
       />

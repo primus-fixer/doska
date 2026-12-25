@@ -121,9 +121,22 @@ fn claude_adds_lines() {
     assert!(r.value["but"].as_str().unwrap().contains("подпункты бывают только у дел"));
     let r = go(&mut st, &c, "add_line", json!({"text": "каждый вторник в 9 планёрка"}));
     assert_eq!((said(&r).as_str(), &r.value["line"]["day"]), ("записал «планёрка» — 29 декабря, 9:00, каждый вторник", &json!("2026-12-29")));
+    // Повтор — словами, с названного дня.
+    let r = go(&mut st, &c, "add_line", json!({"text": "каждый вторник сверка", "day": "2027-01-12", "time": "9:00"}));
+    assert_eq!((said(&r).as_str(), &r.value["line"]["text"]), ("записал «сверка» — 12 января 2027, 9:00, каждый вторник", &json!("сверка")));
+    let r = go(&mut st, &c, "add_line", json!({"text": "каждый вторник обход", "day": "2027-01-13"}));
+    assert_eq!(&r.value["line"]["day"], "2027-01-19", "первый вторник не раньше");
     let r = go(&mut st, &c, "add_line", json!({"text": "Купить лампы", "day": "someday", "main": true}));
     assert_eq!((said(&r).as_str(), &r.value["line"]["day"]), ("записал «Купить лампы» — в «Когда-нибудь»", &json!("someday")));
-    assert!(r.value["but"].as_str().unwrap().contains("главным не стало"));
+    assert!(r.value["but"].as_str().unwrap().contains("даты нет"));
+    for n in 0..3 {
+        let r = go(&mut st, &c, "add_line", json!({"text": format!("Важное {n}"), "day": "2026-12-31", "main": true}));
+        assert_eq!((&r.value["line"]["main"], r.value.get("but")), (&json!(true), None));
+    }
+    let r = go(&mut st, &c, "add_line", json!({"text": "Важное 4", "day": "2026-12-31", "main": true}));
+    assert!(r.value["but"].as_str().unwrap().contains("уже три") && r.value["line"].get("main").is_none());
+    let r = go(&mut st, &c, "add_line", json!({"text": "Выставка", "kind": "event", "main": true}));
+    assert_eq!(r.value["but"], "главным бывает только дело");
 
     // Личное и рабочее — по словам, если не сказано.
     let r = go(&mut st, &c, "add_line", json!({"text": "Согласовать смету"}));
@@ -177,13 +190,24 @@ fn claude_moves_and_marks() {
     let sub = r.value["line"]["subs"][1]["id"].as_str().unwrap().to_string();
     let r = go(&mut st, &c, "mark_line", json!({"id": id(2), "status": "done", "sub": sub}));
     assert_eq!((said(&r).as_str(), &r.value["line"]["subs"][1]["done"], &r.value["line"]["status"]), ("отметил подпункт «Счета» у «Сверка»", &json!(true), &json!("open")));
+    let r = go(&mut st, &c, "mark_line", json!({"id": id(2), "status": "done", "sub": sub}));
+    assert_eq!((said(&r).as_str(), r.change.is_none()), ("отметил подпункт «Счета» у «Сверка» — так уже и было", true));
     let r = go(&mut st, &c, "mark_line", json!({"id": id(2), "status": "open", "sub": sub}));
     assert_eq!(said(&r), "снял отметку с подпункта «Счета» у «Сверка»");
 
     for (status, words, now) in [("done", "отметил «Обход»", "done"), ("dropped", "вычеркнул «Обход»", "dropped"), ("open", "снял отметку с «Обход»", "open")] {
         let r = go(&mut st, &c, "mark_line", json!({"id": day("2026-12-24"), "status": status}));
         assert_eq!((said(&r).as_str(), &r.value["line"]["status"]), (words, &json!(now)));
+        assert!(go(&mut st, &c, "mark_line", json!({"id": day("2026-12-24"), "status": status})).change.is_none(), "повтор ничего не меняет");
     }
+
+    // Время — местное: «10:00 по Москве», поставленное на 11:00, — уже одиннадцать здесь.
+    add(&mut st, &c, NewLine { zone: Some("Asia/Yekaterinburg".into()), ..at(5, "2026-12-24", "10:00", "Созвон") });
+    let r = see(&st, &c, "day_pages", json!({}));
+    let l = r.value["pages"][0]["lines"].as_array().unwrap().iter().find(|l| l["text"] == "Созвон").unwrap().clone();
+    assert_eq!((&l["time"], &l["fixed_time"]), (&json!("08:00"), &json!("10:00 Asia/Yekaterinburg")));
+    let r = go(&mut st, &c, "move_lines", json!({"ids": [id(5)], "time": "11:00"}));
+    assert_eq!((&r.value["line"]["time"], r.value["line"].get("fixed_time")), (&json!("11:00"), None));
 
     add(&mut st, &c, NewLine { kind: Kind::Event, ..line(4, "2026-12-24", "Выставка") });
     for (tool, args, why) in [

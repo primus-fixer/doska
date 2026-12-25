@@ -2343,6 +2343,10 @@
   margin-top: 4px;
 }
 
+.settings .cloud-check + .sec-actions {
+  margin-top: 8px;
+}
+
 .clog .row-label > span {
   overflow-wrap: anywhere;
 }
