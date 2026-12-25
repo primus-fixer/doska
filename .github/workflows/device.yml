@@ -17,7 +17,7 @@ jobs:
   android:
     name: Android
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       NDK_VERSION: 27.2.12479018
       IMAGE: system-images;android-35;google_apis;x86_64
@@ -124,9 +124,9 @@ jobs:
           fi
           adb shell getprop ro.build.fingerprint
       - name: Проверка
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
-          pip install --quiet websocket-client pillow
+          pip install --quiet websocket-client pillow pillow-heif pymupdf
           python3 -u tests/device/android.py ready/doska.apk
       - name: Снимки экрана
         if: always()
@@ -192,11 +192,11 @@ jobs:
           path: ready
           key: device-setup-${{ steps.sources.outputs.hash }}
       - name: Проверка
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           PYTHONUTF8: 1
         run: |
-          pip install --quiet playwright comtypes uiautomation pillow
+          pip install --quiet playwright comtypes uiautomation pillow pymupdf
           python -u tests/device/windows.py ready/doska-setup.exe
       - name: Снимки экрана
         if: always()

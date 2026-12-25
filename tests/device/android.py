@@ -1,8 +1,8 @@
-"""«Доска» на настоящем Android (эмулятор): напоминания, виджеты, быстрый ввод — в том числе когда она закрыта.
+"""«Доска» на настоящем Android (эмулятор): напоминания, виджеты, быстрый ввод, фото и печать — в том числе когда она закрыта.
 
     python3 tests/device/android.py <doska.apk>
 
-Нужны adb, запущенный эмулятор с правами root (образ без Google Play) и пакеты websocket-client и pillow. APK — для той же
+Нужны adb, запущенный эмулятор с правами root (образ без Google Play) и пакеты websocket-client, pillow, pillow-heif и pymupdf. APK — для той же
 архитектуры, собранный с `--features tauri/devtools`: проверка говорит с экраном «Доски» через отладку WebView. Номера в скобках
 — строки таблицы «Трудные случаи» в docs/plan.md. Снимки экрана складываются в tests/device/shots.
 """
@@ -243,6 +243,18 @@ class Page:
         self.call("line_add", line={"id": id_, "day": day, "text": text, **more}, session=None)
         return id_
 
+    def habit(self, text, often=None, id_=None, **more):
+        """Новая привычка — или поправленная, если дать её номер; возвращает номер."""
+        id_ = id_ or os.urandom(8).hex()
+        self.call("habit_save", id=id_, habit={"text": text, "often": often or {"days": [1, 2, 3, 4, 5, 6, 7]}, **more}, session=None)
+        return id_
+
+    def amount(self, id_, day=None):
+        """Сколько сделано за день: у простой привычки — 0 или 1."""
+        day = day or self.today()
+        h = next(x for x in self.call("habits", **{"from": day, "to": day}) if x["id"] == id_)
+        return next((c["n"] for c in h["counts"] if c["day"] == day), int(day in h["done"]))
+
     def today(self):
         return self.call("now", zone=None)["day"]
 
@@ -274,7 +286,7 @@ def add(day, n):
     return (datetime.date.fromisoformat(day) + datetime.timedelta(days=n)).isoformat()
 
 
-WIDGETS = ["day", "line", "date", "next", "week"]
+WIDGETS = ["day", "line", "date", "next", "week", "habits"]
 
 
 def main(apk):
@@ -304,6 +316,15 @@ def main(apk):
     page.call("line_change", id=parcel, patch={"note": "Пункт выдачи на углу"}, next=False, session=None)
     done = next(x["id"] for x in page.lines() if x["text"].startswith("Согласовать"))
     page.call("line_mark", id=done, mark="done", session=None)
+    water = page.habit("Вода", goal={"n": 8, "unit": "стаканов", "step": 1})
+    charge = page.habit("Зарядка")
+    page.habit("Читать", goal={"n": 20, "unit": "страниц", "step": 5}, ink="work")
+    run = page.habit("Бег", {"times": 4})
+    for n in range(1, 7):
+        page.call("habit_mark", id=charge, day=add(page.today(), -n), amount={"n": 1}, session=None)
+    for n in (2, 4):
+        page.call("habit_mark", id=run, day=add(page.today(), -n), amount={"n": 1}, session=None)
+    page.call("habit_mark", id=water, day=page.today(), amount={"n": 3}, session=None)
     page.js("location.reload()")
     time.sleep(3)
     page.connect()
@@ -331,16 +352,19 @@ def main(apk):
         time.sleep(1)
         sh(f"am start -n {APP}/.MainActivity >/dev/null")
         time.sleep(1)
-    placed = until(lambda: (w := page.call("reminders")["phone"]["widgets"]) and len(w) == 5 and w, 10)
-    check("стоят все пять", placed, page.call("reminders")["phone"]["widgets"])
+    placed = until(lambda: (w := page.call("reminders")["phone"]["widgets"]) and len(w) == len(WIDGETS) and w, 10)
+    check("стоят все шесть", placed, page.call("reminders")["phone"]["widgets"])
     home()
-    pages(3, "04-виджеты")
+    pages(4, "04-виджеты")
     print("  процессы:", sh(f"ps -A -o PID,RSS,NAME | grep {APP}").strip().replace("\n", " | "))
     previews(page)
     icon(page)
     marks(page)
+    habits(page, water, charge)
     reminders(page, parcel)
     share(page)
+    photos(page)
+    paper(page)
     details(page)
     clocks(page)
     looks(page)
@@ -368,7 +392,7 @@ def previews(page):
             extra.append(page.add(f"2026-12-{day}", "дело", ink=ink))
             if day < 25:
                 page.call("line_mark", id=extra[-1], mark="done", session=None)
-    marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, "}
+    marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, ", "habits": "Зарядка, "}
     unit = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
     for name, what in marks.items():
         n = seek(what)
@@ -415,6 +439,57 @@ def marks(page):
     tap("25 декабря, пятница", 5)
     check("нажали на дату — открылась «Доска»", until(lambda: APP in front(), 10), front())
     home()
+
+
+def habits(page, water, charge):
+    step("Привычки: виджет, страница, напоминание")
+    check("в виджете — сегодняшние", seek("Вода, 3 из 8 стаканов"), [n.desc for n in screen() if n.desc][:30])
+    shot("05-привычки")
+    tap("Зарядка, не отмечено", 5)
+    check("нажали — отмечена", until(lambda: page.amount(charge) == 1, 10))
+    n = until(lambda: find("Зарядка, сделано"), 10)
+    check("виджет перерисован, серия — вместе с сегодняшним днём", n and "7 дней подряд" in n.desc, n)
+    tap("Вода, 3 из 8", 5)
+    check("где считают — прибавился стакан", until(lambda: page.amount(water) == 4, 10) and until(lambda: find("Вода, 4 из 8 стаканов"), 10), page.amount(water))
+    check("открытая «Доска» узнала сама", until(lambda: "4/8" in page.js("document.querySelector('.habits')?.textContent ?? ''"), 10), page.js("document.querySelector('.habits')?.textContent"))
+    shot("05-привычки-отмечены")
+    # Мимо клеток — пустое место справа внизу.
+    box = frame(find("Вода, "))
+    if box:
+        sh("input tap {} {}".format(box[2] - 24, box[3] - 24))
+    check("мимо клеток — сетка месяца", until(lambda: APP in front() and page.js("!!document.querySelector('.hrow')"), 10), (box, front()))
+    time.sleep(1)
+    shot("05-сетка")
+    page.js("[...document.querySelectorAll('.bottomnav button')][0].click()")
+    time.sleep(1)
+    at = page.js("(() => { const e = [...document.querySelectorAll('.habit')].find(x => x.textContent.startsWith('Вода')); e.scrollIntoView({ inline: 'nearest', block: 'nearest' }); const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()")
+    sh("input swipe {0:.0f} {1:.0f} {0:.0f} {1:.0f} 900".format(*at))
+    check("долгое нажатие — точное число", until(lambda: page.js("document.querySelector('.sheet .counter-n input')?.value") == "4", 6), page.js("document.querySelector('.sheet')?.textContent"))
+    check("и оно не прибавило стакан", page.amount(water) == 4, page.amount(water))
+    shot("05-число")
+    sh("input keyevent KEYCODE_BACK")
+    until(lambda: page.js("!document.querySelector('.sheet')"), 4)
+    home()
+    page.habit("Вода", id_=water, goal={"n": 8, "unit": "стаканов", "step": 1}, remind="13:20")
+    until(lambda: any(a[11:16] == "13:20" for a in alarms()), 8)
+    sh(f"am kill {APP}")
+    set_time("2026-12-25 13:19:50")
+    got = until(lambda: notices().get(f"habit:{water}"), 40)
+    check("в свой час — напоминание, сколько уже сделано", got == ("Вода", "4 из 8 стаканов"), got)
+    launch_quietly(page)
+    shade()
+    shot("06-привычка")
+    check("кнопка «+1» есть", tap(lambda n: n.text == "+1", 8))
+    check("прибавилось без открытия «Доски»", until(lambda: page.amount(water) == 5, 10), page.amount(water))
+    said = until(lambda: notices().get("said"), 6)
+    check("сказано, сколько стало", said and "5 из 8" in " ".join(said), said)
+    tap("Вернуть", 6)
+    check("«Вернуть» отнимает", until(lambda: page.amount(water) == 4, 10), page.amount(water))
+    check("и напоминание снова на месте", until(lambda: f"habit:{water}" in notices(), 6), notices())
+    tap(lambda n: n.text == "Всё", 6)
+    check("«Всё» — вся норма", until(lambda: page.amount(water) == 8, 10), page.amount(water))
+    shade(False)
+    page.habit("Вода", id_=water, goal={"n": 8, "unit": "стаканов", "step": 1})
 
 
 def reminders(page, parcel):
@@ -476,6 +551,180 @@ def share(page):
     tap("Записать", 6)
     day = add(page.today(), 2)
     check("дело ушло на послезавтра, метка — в поле", until(lambda: any((x["text"], x["time"], x["tags"]) == ("созвон", "15:00", ["объект"]) for x in page.lines(day)), 10), page.lines(day))
+    home()
+
+
+def samples():
+    """Снимки как с телефона: JPEG лежит на боку, а в нём сказано, как его повернуть; второй — HEIC."""
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    out = []
+    for name, size, colour in (("shkaf.jpg", (4000, 3000), "#7A8F6A"), ("shchit.heic", (3000, 2000), "#8A6F5A")):
+        im = Image.new("RGB", size, colour)
+        d = ImageDraw.Draw(im)
+        for x in range(0, size[0], 200):
+            d.line([(x, 0), (size[0] - x, size[1])], fill="#EEE7D8", width=9)
+        path = os.path.join(HERE, name)
+        turn = Image.Exif()
+        turn[0x0112] = 6
+        im.save(path, **({"exif": turn, "quality": 92} if name.endswith("jpg") else {"quality": 80}))
+        adb("push", path, f"/sdcard/Pictures/{name}")
+        os.remove(path)
+        out.append(name)
+    sh("content call --uri content://media --method scan_volume --arg external_primary")
+    rows = sh("content query --uri content://media/external/images/media --projection _id:_display_name")
+    return {name: re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows).group(1) for name in out if re.search(rf"_id=(\d+), _display_name={re.escape(name)}", rows)}
+
+
+def photos(page):
+    step("Фото: «Поделиться», галерея, HEIC, камера")
+    ids = samples()
+    check("снимки — в галерее телефона", len(ids) == 2, ids)
+
+    def send(name, extra=""):
+        # От имени оболочки: разрешение прочитать снимок передаётся вместе с ним, как из галереи.
+        uri = f"content://media/external/images/media/{ids[name]}"
+        kind = "image/heic" if name.endswith("heic") else "image/jpeg"
+        out = sh(f"su shell am start -a android.intent.action.SEND -d {uri} -t {kind} --eu android.intent.extra.STREAM {uri} {extra} --grant-read-uri-permission -n {APP}/io.github.primusfixer.doska.day.QuickActivity 2>&1")
+        time.sleep(3.5)
+        return out
+
+    shots = lambda day, text: next((x["photos"] for x in page.lines(day) if x["text"] == text), None)  # noqa: E731
+    out = send("shkaf.jpg", "--es android.intent.extra.TEXT 'завтра сверить шкаф'")
+    check("снимок виден в окошке", find("Убрать фото"), (out[-300:], log("KitBg")[-5:]))
+    shot("11-поделиться-снимком")
+    tap("Записать", 6)
+    day = add(page.today(), 1)
+    got = until(lambda: shots(day, "сверить шкаф"), 15)
+    check("дело на завтра, снимок уменьшен и повёрнут", got and [(p["w"], p["h"]) for p in got] == [(1200, 1600)], got)
+    send("shchit.heic")
+    tap("Записать", 6)
+    got = until(lambda: shots(None, "Фото"), 15)
+    check("без слов — заметка «Фото»; HEIC стал JPEG", got and [(p["w"], p["h"]) for p in got] == [(1600, 1067)] and page.call("blob_url", id=got[0]["photo"]).startswith("data:image/jpeg"), got)
+    launch(page)
+    page.js("location.reload()")
+    time.sleep(3)
+    page.connect()
+    shot("11-фото-на-странице")
+
+    # Карточка первой строки, у которой есть заметка или подпункты.
+    id_ = page.js("document.querySelector('.entry:has(.extras)')?.dataset.id")
+    at = lambda: len(page.line(id_)["photos"])  # noqa: E731
+    was = at()
+    touch(page, ".entry .extras")
+    touch(page, ".sheet .iconchip", "Из галереи")
+    pick = until(lambda: [n for n in screen() if re.search(r"photo taken|снято|^shkaf|^shchit", n.desc + " " + n.text, re.I)], 12)
+    shot("11-галерея")
+    check("открылась галерея телефона", pick, (front(), [n for n in screen() if n.text or n.desc][:20]))
+    for n in (pick or [])[:2]:
+        sh("input tap {} {}".format(*n.middle))
+        time.sleep(0.8)
+    shot("11-галерея-выбраны")
+    tap(lambda n: re.search(r"^(add|done|select|open|добавить|готово|выбрать|открыть)\b", n.text.strip(), re.I), 6)
+    good = until(lambda: at() == was + 2, 25)
+    check("оба снимка в карточке, и HEIC тоже", good, (was, at()))
+    time.sleep(1)
+    shot("11-карточка-фото")
+
+    touch(page, ".sheet .iconchip", "Снять")
+    seen = until(lambda: re.search("camera", front(), re.I), 10)
+    check("«Снять» открывает камеру", seen, front())
+    if seen:
+        time.sleep(3)
+        for what in (r"^(next|ok|got it|далее|while using the app|only this time|allow)$",) * 3:
+            tap(lambda n, w=what: re.search(w, n.text.strip(), re.I) and "button" in n.cls.lower(), 2)
+        shot("11-камера")
+        tap(lambda n: re.search(r"shutter|take photo|снять|затвор", n.desc, re.I), 6)
+        time.sleep(3)
+        shot("11-камера-снято")
+        tap(lambda n: re.search(r"^(done|ok|accept|готово)$", (n.desc or n.text).strip(), re.I), 8)
+        check("снимок с камеры — в карточке", until(lambda: at() == was + 3, 20), (at(), [n for n in screen() if n.text or n.desc][:20]))
+    left = lambda: sh(f"ls /data/media/0/Android/data/{APP}/files/Pictures 2>/dev/null").split()  # noqa: E731
+    print("  файлы камеры:", left())
+    touch(page, ".sheet .shot")
+    until(lambda: page.js("!!document.querySelector('.viewer .slides img')"), 6)
+    time.sleep(1)
+    shot("11-просмотр")
+    touch(page, ".viewer footer .btn", "Поделиться")
+    check("«Поделиться» — окно телефона", until(lambda: re.search("chooser|resolver", front(), re.I), 8), front())
+    time.sleep(1.5)
+    shot("11-отдать")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    page.js("document.querySelector('.viewer [aria-label=\"Закрыть\"]')?.click()")
+    time.sleep(0.6)
+    touch(page, ".sheet .btn.primary")
+    home()
+    # Снимок с камеры WebView оставляет в папке приложения: через десять минут его там нет.
+    clock = now()
+    set_time(clock[:11] + "{:02d}{}".format(int(clock[11:13]) + 1, clock[13:]))
+    launch(page)
+    check("в папке приложения снимков камеры не осталось", until(lambda: not left(), 8), left())
+    home()
+
+
+def paper(page):
+    step("Печать")
+    import fitz
+
+    def go(what, name):
+        """Печатает открытый лист в PDF — так же, как на принтер, — и возвращает его."""
+        touch(page, ".sheet.print .btn.primary")
+        seen = until(lambda: "printspooler" in front(), 20)
+        check(f"{what}: открылась печать телефона", seen, front())
+        if not seen:
+            return None
+        ready = until(lambda: find(lambda n: n.id.endswith("print_button")), 25)
+        time.sleep(2)
+        shot(f"11-печать-{name}")
+        if not ready:
+            print("  ", [n for n in screen() if n.text or n.desc][:30])
+            return None
+        tap(lambda n: n.id.endswith("print_button"), 5)
+        until(lambda: "documentsui" in front().lower(), 15)
+        time.sleep(1.5)
+        tap(lambda n: n.id.endswith("button1") or n.text.strip().lower() in ("save", "сохранить"), 10)
+        path = until(lambda: next(iter(sh("find /sdcard/Download /sdcard/Documents -name '*.pdf' 2>/dev/null").strip().splitlines()), None), 20)
+        check(f"{what}: сохранён PDF", path, front())
+        if not path:
+            return None
+        time.sleep(1)
+        local = os.path.join(SHOTS, "лист.pdf")
+        with open(local, "wb") as f:
+            f.write(adb("exec-out", f"cat '{path}'", binary=True))
+        sh(f"rm '{path}'")
+        doc = fitz.open(local)
+        for i, sheet in enumerate(doc):
+            sheet.get_pixmap(dpi=80).save(os.path.join(SHOTS, f"11-лист-{name}-{i + 1}.png"))
+        return doc
+
+    launch(page)
+    touch(page, "[aria-label='Ещё']")
+    touch(page, "[role=menuitem]", "Напечатать день")
+    until(lambda: page.js("document.querySelectorAll('.print-view .pp').length") > 0, 8)
+    time.sleep(1.5)
+    shot("11-печать")
+    doc = go("день", "день")
+    if doc:
+        size = [round(x / 72 * 25.4) for x in doc[0].rect[2:]]
+        check("день: одна страница A4", (len(doc), size) == (1, [210, 297]), (len(doc), size))
+        text = doc[0].get_text().replace("\xa0", " ")
+        check("день: дела на месте", "Купить ёлку" in text and "Забрать посылку" in text, text[:300])
+    launch(page)
+    until(lambda: page.js("!!document.querySelector('.sheet.print')"), 5)
+    for name in ("Неделя", "A5", "Чёрно-белая"):
+        touch(page, ".sheet.print .seg button", name)
+    time.sleep(1.5)
+    doc = go("неделя", "неделя")
+    if doc:
+        size = [round(x / 72 * 25.4) for x in doc[0].rect[2:]]
+        check("неделя: одна страница A5 на боку", (len(doc), size) == (1, [210, 148]), (len(doc), size))
+        pix = doc[0].get_pixmap(dpi=60)
+        off = max(max(p) - min(p) for p in (pix.pixel(x, y) for x in range(0, pix.width, 2) for y in range(0, pix.height, 2)))
+        check("неделя: ни одного цвета", off <= 6, off)
+    launch(page)
+    page.js("document.querySelector('.sheet.print [aria-label=\"Закрыть\"]')?.click()")
     home()
 
 
