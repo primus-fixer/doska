@@ -1,6 +1,7 @@
 // Напоминания, виджеты и быстрый ввод: что включено на этом устройстве и что для этого нужно от телефона или компьютера.
 import { useEffect, useState } from 'react';
 import { api, isMobileApp, message, type RemindChange, type Reminders } from '../api';
+import * as book from '../book';
 import { clock } from '../dates';
 import { useDeskContext } from '../desk';
 import { LEADS, flip } from '../remind';
@@ -23,7 +24,8 @@ export function useReminders(): State {
   }, []);
   return {
     all,
-    set: (change) => void api.remindersSet(change).then(setAll, fail),
+    // Общая настройка видна и в карточке дела.
+    set: (change) => void api.remindersSet(change).then((r) => (setAll(r), void book.tick()), fail),
     ask: (what, name) => void api.phone(what, name).then(() => api.reminders().then(setAll), fail),
   };
 }

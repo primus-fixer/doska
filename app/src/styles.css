@@ -354,11 +354,12 @@
 .wev,
 .edge,
 .card-text,
-.hand {
+.hand,
+.quick-text {
   --ink-of: var(--own);
 }
 
-:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .hand).work {
+:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .hand, .quick-text).work {
   --ink-of: var(--work);
 }
 
@@ -1966,6 +1967,42 @@
 
 .settings .label {
   margin-top: 8px;
+}
+
+/* Время сводки — под её выключателем. */
+.field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin: -4px 0 0 30px;
+}
+
+.field.inline input {
+  width: auto;
+}
+
+/* Чего не разрешает телефон и какие есть виджеты: слова слева, кнопка справа. */
+.allow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.allow > p {
+  min-width: 0;
+}
+
+.allow > p > .small {
+  display: block;
+}
+
+.allow > .btn {
+  flex: none;
+}
+
+.chip:disabled {
+  opacity: 0.5;
 }
 
 /* Три в ряд; при крупном шрифте на узком экране — по два. */

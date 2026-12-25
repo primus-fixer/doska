@@ -1,0 +1,106 @@
+name: Проверка на устройствах
+
+# «Доска» на настоящих Android (эмулятор) и Windows: напоминания с кнопками, виджеты, быстрый ввод, перезагрузка, смена часов
+# и пояса, PIN-код — то, чего не увидеть в проверках ядра и в браузере. Идёт долго, поэтому запускается кнопкой (Actions →
+# Проверка на устройствах → Run workflow) перед слиянием того, что касается напоминаний, виджетов или окна.
+on:
+  workflow_dispatch:
+  push:
+    branches: [device-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      NDK_VERSION: 27.2.12479018
+      IMAGE: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Ускорение эмулятора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android SDK, NDK и эмулятор
+        run: |
+          SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;${NDK_VERSION}" "platform-tools" "emulator" "$IMAGE" > /dev/null
+          NDK="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          BIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=${NDK}"
+            echo "RANLIB_x86_64_linux_android=${BIN}/llvm-ranlib"
+            echo "AR_x86_64_linux_android=${BIN}/llvm-ar"
+          } >> "$GITHUB_ENV"
+          echo "${ANDROID_HOME}/emulator" >> "$GITHUB_PATH"
+          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: device-android
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      # Та же донастройка Android, что у выпусков: общая — из kit, своя — после неё.
+      - name: Версия kit
+        id: kit
+        run: echo "ref=$(grep -oP 'kit-ref: \K\w+' .github/workflows/build.yml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: primus-fixer/kit
+          ref: ${{ steps.kit.outputs.ref }}
+          path: .kit
+          sparse-checkout: scripts
+          persist-credentials: false
+      # Как выпуск (сжатый R8), но для эмулятора и с отладкой экрана: через неё проверка читает страницу.
+      - name: Сборка APK
+        working-directory: app
+        run: |
+          npm run tauri android init -- --ci
+          bash ../.kit/scripts/android-patch.sh src-tauri/gen/android src-tauri/icons/android Доска
+          bash ../scripts/android-patch.sh src-tauri/gen/android
+          npm run tauri android build -- --apk --target x86_64 --features tauri/devtools
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk' | head -1)
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/check.jks" -storepass checkcheck -alias check -keyalg RSA -validity 30 -dname CN=check
+          "$BT/zipalign" -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/check.jks" --ks-pass pass:checkcheck --out "$RUNNER_TEMP/doska.apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Эмулятор
+        run: |
+          echo no | "${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager" create avd --name doska --package "$IMAGE" --device pixel_6
+          nohup emulator -avd doska -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+          adb shell getprop ro.build.fingerprint
+      - name: Проверка
+        run: |
+          pip install --quiet websocket-client pillow
+          python3 -u tests/device/android.py "$RUNNER_TEMP/doska.apk"
+      - name: Снимки экрана
+        if: always()
+        run: python3 tests/device/shots.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: android-shots
+          path: tests/device/shots
+          retention-days: 7

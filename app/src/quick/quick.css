@@ -1,0 +1,69 @@
+/* Окошко быстрого ввода на компьютере: лист или доска со строкой, под ней — понятое и ручки. Окно без рамки, скругляет его
+   сама Windows. */
+
+.is-quick body {
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.quick {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+}
+
+.quick .quick-page {
+  flex: none;
+  justify-content: center;
+  min-height: 84px;
+  padding: 8px 20px 12px;
+}
+
+.quick .quick-text {
+  width: 100%;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1.5px solid var(--page-rule);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink-of);
+  caret-color: var(--ink);
+  font-family: var(--page-font);
+  font-size: calc(var(--page-size) * 1.06);
+  font-weight: var(--page-weight);
+}
+
+.look-plain .quick-text {
+  color: var(--ink);
+}
+
+.quick-text::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+
+.quick-got {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 20px 2px;
+}
+
+.quick-got .got {
+  padding: 0;
+}
+
+.quick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 12px 12px;
+}
+
+.look-board .quick-row {
+  padding-top: 10px;
+  background: var(--page-edge);
+}

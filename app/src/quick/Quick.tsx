@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { stored } from '@primus-fixer/kit/ui';
 import { api, message, type Ink, type Part, type Read } from '../api';
-import { applyLook, loadPrefs, look } from '../looks';
+import { applyLook, loadPrefs } from '../looks';
 import { Got, Pens } from '../page/Tray';
 
 /** Сколько ждать после последней буквы: слово уже не допишут. */
@@ -105,18 +105,12 @@ export default function Quick() {
 
   const ink = read?.ink ?? hand.ink;
   const bare = !!read && !read.text && read.parts.length > 0 && !typing;
-  const m = look().marks;
   return (
-    <div className="quick" ref={box} data-tauri-drag-region onKeyDown={(e) => e.key === 'Escape' && void api.quickHide()}>
-      <div className={`quick-page entry t-task ${ink}`} data-tauri-drag-region>
-        <span className="mark still">
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path className="ring" d={m.ring} />
-          </svg>
-        </span>
+    <div className="quick" ref={box} onKeyDown={(e) => e.key === 'Escape' && void api.quickHide()}>
+      <div className="page quick-page">
         <input
           ref={field}
-          className="t"
+          className={`quick-text ${ink}`}
           aria-label="Новое дело"
           placeholder="Что сделать"
           autoComplete="off"
@@ -134,24 +128,22 @@ export default function Quick() {
           }}
         />
       </div>
-      <div className="quick-tray" data-tauri-drag-region>
-        <div className="quick-got" aria-live="polite">
-          {said ? (
-            <p className={`small${said.bad ? ' warn-text' : ''}`} role="status">
-              {said.text}
-            </p>
-          ) : read?.parts.length ? (
-            <Got got={read} bare={bare} reasons onRefuse={refuse} />
-          ) : (
-            <p className="small muted">Сегодня. Можно с датой: «завтра в 15 созвон»</p>
-          )}
-        </div>
-        <div className="tray-row">
-          <Pens ink={ink} onPick={take} />
-          <button type="button" className="btn primary" onClick={() => void save()}>
-            Записать
-          </button>
-        </div>
+      <div className="quick-got">
+        {said ? (
+          <p className={`small${said.bad ? ' warn-text' : ''}`} role="status">
+            {said.text}
+          </p>
+        ) : read?.parts.length ? (
+          <Got got={read} bare={bare} reasons onRefuse={refuse} />
+        ) : (
+          <p className="small muted">Сегодня. Можно с датой: «завтра в 15 созвон»</p>
+        )}
+      </div>
+      <div className="quick-row">
+        <Pens ink={ink} onPick={take} />
+        <button type="button" className="btn primary" onClick={() => void save()}>
+          Записать
+        </button>
       </div>
     </div>
   );

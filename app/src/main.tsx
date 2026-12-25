@@ -10,6 +10,7 @@ import '@fontsource/bad-script/400.css';
 import '@fontsource/marck-script/400.css';
 import './styles.css';
 import './looks/looks.css';
+import './quick/quick.css';
 import { TitleBar, customTitleBar } from '@primus-fixer/kit/ui';
 import App from './App';
 import Quick from './quick/Quick';
