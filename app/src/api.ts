@@ -146,7 +146,7 @@ export type Habit = {
 export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind'>;
 
 /** Лист для печати: `wide` — на боку. */
-export type Paper = { size: 'A4' | 'A5'; wide: boolean };
+export type Paper = { size: 'A4' | 'A5'; wide: boolean; mono: boolean };
 
 /** Подошедшие слова: с какого знака и по какой, без него. */
 export type Spots = [number, number][];

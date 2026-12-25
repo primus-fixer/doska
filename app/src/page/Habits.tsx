@@ -4,13 +4,13 @@ import { useHabits } from '../book';
 import { add, dayMonth, monday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
 import { due, isDone } from '../habits';
-import { look } from '../looks';
+import { look, type Marks } from '../looks';
 import { Icon } from '../ui';
 import { calm, seeded } from './Strike';
 
-/** Клетка: отмеченная — заштрихована. Штрихи у одной клетки всегда одни и те же. */
-export function Box({ on, seed }: { on: boolean; seed: string }) {
-  const { box, fill } = look().marks;
+/** Клетка: отмеченная — заштрихована. Штрихи у одной клетки всегда одни и те же. На бумаге знаки свои — `marks`. */
+export function Box({ on, seed, marks = look().marks }: { on: boolean; seed: string; marks?: Marks }) {
+  const { box, fill } = marks;
   const line = useRef<SVGPathElement>(null);
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -19,7 +19,7 @@ export function Box({ on, seed }: { on: boolean; seed: string }) {
   }, [on]);
   return (
     <svg className={`box${on ? ' on' : ''}`} viewBox="0 0 28 28" aria-hidden="true">
-      <path className="side" d={box} />
+      <path className="rim" d={box} />
       {on && <path className="fill" ref={line} pathLength="1" d={fill[Math.floor(seeded(seed)() * fill.length)]} />}
     </svg>
   );

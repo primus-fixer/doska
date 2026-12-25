@@ -636,7 +636,7 @@
 }
 
 /* Привычка: отмеченная клетка залита, галочка — цветом страницы. */
-.look-plain .box.on .side {
+.look-plain .box.on .rim {
   fill: currentColor;
 }
 

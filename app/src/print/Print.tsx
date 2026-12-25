@@ -8,48 +8,58 @@ import { linesOf, useHabits, usePages } from '../book';
 import { SHORT, add, dayMonth, monday, near, range, weekday } from '../dates';
 import { useDeskContext, type Printed } from '../desk';
 import { goes } from '../habits';
+import { LOOKS, loadPrefs } from '../looks';
 import { Sheet } from '../sheets/Sheet';
 import { Icon, Seg } from '../ui';
 import { DayPaper, SHEET, WeekPaper, type Show, type Size } from './Paper';
 import './print.css';
 
 type Prefs = Show & { size: Size };
-const FIRST: Prefs = { size: 'A4', hours: true, more: true, habits: true, done: true, photos: false };
-const load = (): Prefs => {
+/** Пока не выбрали, лист — в том же оформлении, что и экран. */
+const first = (): Prefs => ({ size: 'A4', hours: true, more: true, habits: true, done: true, photos: false, mono: false, plain: !LOOKS[loadPrefs().look].hand });
+/** Что выбрали сами: запоминается только это. */
+const chosen = (): Partial<Prefs> => {
   try {
-    return { ...FIRST, ...JSON.parse(stored('doska.print', '{}')) };
+    return JSON.parse(stored('doska.print', '{}'));
   } catch {
-    return FIRST;
+    return {};
   }
 };
 
 /** Внутри чужой страницы (версия для браузера) принтера нет. */
 const onlyView = !inApp && window.self !== window.top;
 
-/** Ждёт, пока на листе прочитаются снимки, — но не дольше пяти секунд. */
-async function pictures() {
+/** Ждёт, пока на листе прочитаются шрифты и снимки, — но не дольше пяти секунд. */
+async function settled() {
+  await document.fonts.ready;
   for (let i = 0; i < 50 && document.querySelector('.paper-root .nopic'); i++) await new Promise((r) => setTimeout(r, 100));
   await Promise.all([...document.querySelectorAll<HTMLImageElement>('.paper-root img')].map((x) => x.decode().catch(() => undefined)));
 }
 
-export function PrintSheet({ what: first }: { what: Printed }) {
+export function PrintSheet({ what: asked }: { what: Printed }) {
   const desk = useDeskContext();
-  const [what, setWhat] = useState(first);
-  const [day, setDay] = useState(first === 'week' ? (desk.week <= desk.today && desk.today <= add(desk.week, 6) ? desk.today : desk.week) : desk.day);
-  const [p, setP] = useState(load);
+  const [what, setWhat] = useState(asked);
+  const [day, setDay] = useState(asked === 'week' ? (desk.week <= desk.today && desk.today <= add(desk.week, 6) ? desk.today : desk.week) : desk.day);
+  const [p, setP] = useState<Prefs>(() => ({ ...first(), ...chosen() }));
   const week = monday(day);
   const days = what === 'week' ? Array.from({ length: 7 }, (_, i) => add(week, i)) : [day];
   const pages = usePages(days);
   const habits = useHabits(week, add(week, 6))?.filter((h) => days.some((d) => goes(h, d))) ?? [];
   const put = (x: Partial<Prefs>) => {
-    const next = { ...p, ...x };
-    store('doska.print', JSON.stringify(next));
-    setP(next);
+    store('doska.print', JSON.stringify({ ...chosen(), ...x }));
+    setP({ ...p, ...x });
   };
+  // Шрифт листа мог ещё не прочитаться: на экране сейчас другой. Пришёл — строки меряются заново.
+  const [fonts, setFonts] = useState(0);
+  useEffect(() => {
+    const f = () => setFonts((n) => n + 1);
+    document.fonts.addEventListener('loadingdone', f);
+    return () => document.fonts.removeEventListener('loadingdone', f);
+  }, []);
   const wide = what === 'week';
   const ready = pages.every(Boolean);
   const lines = pages.flatMap(linesOf);
-  const paper = what === 'week' ? <WeekPaper week={week} pages={pages} habits={habits} size={p.size} show={p} /> : <DayPaper day={day} page={pages[0]} habits={habits} size={p.size} show={p} hours={desk.now?.hours} start={desk.now?.start ?? 0} />;
+  const paper = what === 'week' ? <WeekPaper key={fonts} week={week} pages={pages} habits={habits} size={p.size} show={p} /> : <DayPaper key={fonts} day={day} page={pages[0]} habits={habits} size={p.size} show={p} hours={desk.now?.hours} start={desk.now?.start ?? 0} />;
   const title = wide ? range(week, add(week, 6), !desk.wide) : `${SHORT[weekday(day)]}, ${dayMonth(day, desk.today)}`;
   const step = (n: number) => setDay(add(day, wide ? 7 * n : n));
   const [busy, setBusy] = useState(false);
@@ -57,8 +67,8 @@ export function PrintSheet({ what: first }: { what: Printed }) {
     if (busy || !ready || onlyView) return;
     setBusy(true);
     try {
-      await pictures();
-      await api.print(wide ? `Неделя ${title}` : dayMonth(day), { size: p.size, wide });
+      await settled();
+      await api.print(wide ? `Неделя ${title}` : dayMonth(day), { size: p.size, wide, mono: p.mono });
     } catch (e) {
       desk.say(message(e));
     }
@@ -80,7 +90,7 @@ export function PrintSheet({ what: first }: { what: Printed }) {
 
   return (
     <Sheet title="Печать" className="print" onClose={desk.closeSheet}>
-      <div className="print-view">
+      <div className={`print-view${wide ? ' on-side' : ''}`}>
         {ready && (
           <Preview size={p.size} wide={wide}>
             {paper}
@@ -111,9 +121,26 @@ export function PrintSheet({ what: first }: { what: Printed }) {
             <Icon name="right" size={22} stroke={2} />
           </button>
         </div>
-        <div className="field">
-          <span>Лист</span>
+        <Seg
+          small
+          cols
+          label="Оформление"
+          value={p.plain ? 'plain' : 'paper'}
+          options={['paper', 'plain'].map((id) => [id, LOOKS[id].name])}
+          onChange={(v) => put({ plain: v === 'plain' })}
+        />
+        <div className="print-kind">
           <Seg small cols label="Лист" value={p.size} options={Object.keys(SHEET).map((s) => [s as Size, s])} onChange={(size) => put({ size })} />
+          <Seg
+            small
+            label="Цвет"
+            value={p.mono ? 'mono' : 'colour'}
+            options={[
+              ['colour', 'Цветная'],
+              ['mono', 'Чёрно-белая'],
+            ]}
+            onChange={(v) => put({ mono: v === 'mono' })}
+          />
         </div>
         <div className="field">
           <span>Показать</span>

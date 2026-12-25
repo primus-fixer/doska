@@ -1706,20 +1706,20 @@
   background: var(--page-now, var(--inset));
 }
 
-.hc:not([aria-pressed='true']) .side {
+.hc:not([aria-pressed='true']) .rim {
   opacity: 0.5;
 }
 
-.hc.today:not([aria-pressed='true']) .side {
+.hc.today:not([aria-pressed='true']) .rim {
   opacity: 1;
 }
 
-.hc.later .side {
+.hc.later .rim {
   opacity: 0.2;
 }
 
 /* В этот день не нужна — вместо клетки точка; всё равно сделали — отметка на месте. */
-.hc.free:not([aria-pressed='true']) .side {
+.hc.free:not([aria-pressed='true']) .rim {
   opacity: 0;
 }
 
@@ -1742,7 +1742,7 @@
 }
 
 @media (hover: hover) {
-  .htr button.hc:hover .side {
+  .htr button.hc:hover .rim {
     opacity: 1;
   }
 

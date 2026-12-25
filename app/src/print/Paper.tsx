@@ -1,12 +1,11 @@
 // Листы для печати: день и неделя. Размеры — в миллиметрах, всё стоит на линейках: сколько строк займёт текст, сначала
 // меряется в стороне, и только потом раскладывается по листам. На бумаге ничего не открыть, поэтому текст виден целиком.
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Habit, Line, Page } from '../api';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { Habit, Ink, Line, Page } from '../api';
 import { linesOf } from '../book';
 import { MONTHS, SHORT, WEEKDAYS, add, brief, clock, diff, parts, range, toTime, weekday, zoneTime, type Day } from '../dates';
 import { due, isDone } from '../habits';
-import { HANDS, LOOKS, PRINT, loadPrefs, look, lookColours } from '../looks';
-import { paper } from '../looks/paper';
+import { HANDS, LOOKS, PRINT, loadPrefs, lookColours, type Marks } from '../looks';
 import { Box } from '../page/Habits';
 import { at, hoursOf, lanes, timed } from '../page/Hours';
 import { Picture } from '../page/Photos';
@@ -15,8 +14,11 @@ import { covers, ribbonsOf, share } from '../screens/Week';
 import { Icon } from '../ui';
 
 export type Size = 'A4' | 'A5';
-/** Что показать на листе. */
-export type Show = { hours: boolean; more: boolean; habits: boolean; done: boolean; photos: boolean };
+/** Что показать на листе и каким он будет: `plain` — «Минимализм», `mono` — чёрно-белый. */
+export type Show = { hours: boolean; more: boolean; habits: boolean; done: boolean; photos: boolean; plain: boolean; mono: boolean };
+/** Оформление листа своё, а не то, что включено на экране. Доска печатается, как бумага. */
+const PaperLook = createContext(LOOKS.paper);
+export const lookOf = (show: Show) => LOOKS[show.plain ? 'plain' : 'paper'];
 
 /** Короткая и длинная сторона листа. */
 export const SHEET: Record<Size, [number, number]> = { A4: [210, 297], A5: [148, 210] };
@@ -37,49 +39,66 @@ const WEEK: Record<Size, Metrics & { steps: number[]; date: number; habit: numbe
   A5: { pad: [7, 7, 6, 12], head: 9.5, steps: [6, 5.5, 5, 4.6, 4.2], date: 13, habit: 4.8 },
 };
 
-/** Цвета и почерк листа: всегда тёмным по белому. Доска печатается, как бумага. */
-function useInk(step: number): CSSProperties {
+/** Чёрно-белый лист. Цвет обычный принтер печатает серыми точками: буквы рыхлые и бледные. Поэтому всё чёрное, а линейки
+ * легче не цветом, а толщиной. */
+const MONO = { ...Object.fromEntries(['ink', 'ink2', 'ink3', 'own', 'work', 'red', 'rule', 'margin', 'edge', 'cell'].map((k) => [`--pp-${k}`, '#000'])), '--pp-hair': 0.32 };
+
+/** Цвета и почерк листа: всегда тёмным по белому. */
+function inkOf(step: number, show: Show): CSSProperties {
+  const { plain } = show;
   const p = loadPrefs();
-  const own = LOOKS[p.look].hand ? { ...p, look: 'paper' } : p;
-  const { page } = lookColours(own, 'light');
-  const hand = LOOKS[p.look].hand ? HANDS[p.hand] : PRINT;
-  const size = LOOKS[p.look].hand ? step * 0.74 * hand.k * Number(p.size) : step * 0.46;
+  const { page } = lookColours({ ...p, look: plain ? 'plain' : 'paper' }, 'light');
+  const hand = plain ? PRINT : HANDS[p.hand];
+  const size = Math.min(plain ? step * 0.46 : step * 0.74 * hand.k * Number(p.size), step * 0.86);
   return {
     ...Object.fromEntries(Object.entries(page).map(([k, v]) => [`--pp-${k}`, v])),
     '--ps': mm(step),
-    '--pp-size': mm(Math.min(size, step * 0.86)),
+    '--pp-size': mm(size),
     '--pp-font': hand.css,
-    '--pp-weight': LOOKS[p.look].hand ? (paper.hand?.weight ?? 500) : 400,
+    '--pp-weight': plain ? 400 : (LOOKS.paper.hand?.weight ?? 500),
     // Печатные буквы крупнее рукописных того же размера.
-    '--pp-k': LOOKS[p.look].hand ? hand.k : 0.66,
+    '--pp-k': plain ? 0.66 : hand.k,
     // Черта между днями: на бумаге — как поле, в «Минимализме» полей нет.
-    '--pp-cell': LOOKS[p.look].hand ? page.margin : `color-mix(in srgb, ${page.ink3} 50%, #fff)`,
+    '--pp-cell': plain ? `color-mix(in srgb, ${page.ink3} 50%, #fff)` : page.margin,
     '--page-mid': hand.mid,
     // Линейка — под буквами, а не через них.
-    '--pp-base': mm(step / 2 + (Math.min(size, step * 0.86) * (hand.asc - hand.desc)) / 2 + 0.5),
+    '--pp-base': mm(step / 2 + (size * (hand.asc - hand.desc)) / 2 + 0.5),
+    ...(show.mono ? MONO : {}),
   } as CSSProperties;
 }
 
-function PageBox({ size, wide, pad, step, children }: { size: Size; wide: boolean; pad: Metrics['pad']; step: number; children: ReactNode }) {
+/** Без цвета рабочее от личного отличает жирная черта слева — если на листе есть и то и другое. */
+const twoInks = (show: Show, inks: Ink[]) => show.mono && inks.includes('own') && inks.includes('work');
+/** Что значит черта. */
+const Key = () => <span className="pp-key">рабочее</span>;
+const classOf = (show: Show, both = false) => `pp${show.plain ? ' plain' : ''}${show.mono ? ' mono' : ''}${both ? ' both' : ''}`;
+
+function PageBox({ size, wide, pad, step, show, both, children }: { size: Size; wide: boolean; pad: Metrics['pad']; step: number; show: Show; both: boolean; children: ReactNode }) {
   const [a, b] = SHEET[size];
   return (
-    <div className="pp" style={{ ...useInk(step), width: mm(wide ? b : a), height: mm(wide ? a : b), padding: pad.map(mm).join(' ') }}>
+    <div className={classOf(show, both)} style={{ ...inkOf(step, show), width: mm(wide ? b : a), height: mm(wide ? a : b), padding: pad.map(mm).join(' ') }}>
       {children}
     </div>
   );
 }
 
-/** Линейки: `n` штук через шаг. */
-const Rules = ({ n, from = 0, right = 0 }: { n: number; from?: number; right?: number }) => (
-  <div className="pp-rules" aria-hidden="true" style={{ left: mm(from), right: mm(right) }}>
-    {Array.from({ length: Math.max(0, n) }, (_, i) => (
-      <i key={i} style={{ top: `calc(var(--pp-base) + var(--ps) * ${i})` }} />
-    ))}
-  </div>
-);
+/** Линейки: `n` штук через шаг. В «Минимализме» их нет. */
+const Rules = ({ n, from = 0 }: { n: number; from?: number }) =>
+  useContext(PaperLook).hand && (
+    <div className="pp-rules" aria-hidden="true" style={{ left: mm(from) }}>
+      {Array.from({ length: Math.max(0, n) }, (_, i) => (
+        <i key={i} style={{ top: `calc(var(--pp-base) + var(--ps) * ${i})` }} />
+      ))}
+    </div>
+  );
+/** Поле — вертикальная черта на бумаге. */
+const Margin = ({ at }: { at: number }) => useContext(PaperLook).hand && <i className="pp-margin" style={{ left: mm(at) }} />;
+/** Сколько шагов занимает строка: на линейках — целое число. */
+const stepsOf = (el: HTMLElement, step: number, show: Show) => (show.plain ? Math.ceil((el.offsetHeight / step) * 100 - 1) / 100 : Math.round(el.offsetHeight / step));
 
 /** Черта по сделанному — та же, что на экране. */
 function Struck({ id, text }: { id: string; text: string }) {
+  const { stroke } = useContext(PaperLook);
   const el = useRef<HTMLSpanElement>(null);
   const [lines, setLines] = useState<TextLine[]>([]);
   useLayoutEffect(() => {
@@ -94,7 +113,7 @@ function Struck({ id, text }: { id: string; text: string }) {
       </span>
       <svg className="pp-strike" aria-hidden="true">
         {lines.map((l, i) => (
-          <path key={i} d={strokePath(l, `${id}/${i}`, look().stroke.wave)} />
+          <path key={i} d={strokePath(l, `${id}/${i}`, stroke.wave)} />
         ))}
       </svg>
     </>
@@ -102,7 +121,7 @@ function Struck({ id, text }: { id: string; text: string }) {
 }
 
 function Mark({ line }: { line: Pick<Line, 'kind' | 'state' | 'moved'> }) {
-  const m = look().marks;
+  const { marks: m } = useContext(PaperLook);
   const still = line.moved ? m.arrow : line.kind === 'note' ? m.dash : line.kind === 'event' ? m.event : null;
   return (
     <svg className={`pp-mark${still ? ' still' : ''}`} viewBox="0 0 28 28" aria-hidden="true">
@@ -160,6 +179,9 @@ function Row({ line, day, show }: { line: Line; day: Day; show: Show }) {
   );
 }
 
+/** Чем день отличается от обычного: праздник среди недели или рабочая суббота. */
+const unusual = (day: Day, off: boolean) => (off === weekday(day) > 4 ? '' : off ? 'выходной' : 'рабочий день');
+
 /** Строки, которые печатаются: без сделанного — и без следов уехавшего. */
 const listed = (page: Page | undefined, show: Show) => linesOf(page).filter((l) => show.done || (!l.state && !l.moved));
 
@@ -168,6 +190,7 @@ const listed = (page: Page | undefined, show: Show) => linesOf(page).filter((l) 
 export function DayPaper({ day, page, habits, size, show, hours, start }: { day: Day; page: Page | undefined; habits: Habit[]; size: Size; show: Show; hours?: [number, number]; start: number }) {
   const M = DAY[size];
   const [short, long] = SHEET[size];
+  const { marks } = lookOf(show);
   const list = listed(page, show);
   const mine = show.habits ? habits.filter((h) => due(h, day)) : [];
   const inner = short - M.pad[1] - M.pad[3];
@@ -184,7 +207,7 @@ export function DayPaper({ day, page, habits, size, show, hours, start }: { day:
     const cuts = [0];
     let used = 0;
     [...el.querySelectorAll<HTMLElement>('.pl')].forEach((row, i) => {
-      const n = Math.round(row.offsetHeight / step);
+      const n = stepsOf(row, step, show);
       // Привычки — на первом листе, дальше — только строки.
       if (used && used + n > Math.floor(body / M.step) - (cuts.length > 1 ? 0 : foot)) {
         cuts.push(i);
@@ -198,12 +221,17 @@ export function DayPaper({ day, page, habits, size, show, hours, start }: { day:
   const tasks = linesOf(page).filter((l) => l.kind === 'task' && !l.moved && l.day === day);
   const done = tasks.filter((l) => l.state === 'done').length;
   const rows = (from: number, to?: number) => list.slice(from, to).map((l) => <Row key={`${l.id}${l.moved ? '>' : ''}`} line={l} day={day} show={show} />);
-  const grid = { '--gut': mm(M.gut), '--mark': mm(M.mark), width: mm(width) } as CSSProperties;
+  const grid = { '--gut': mm(M.gut), '--mark': mm(M.mark), '--bar': mm(M.gut - 1.5), width: mm(width) } as CSSProperties;
+  const off = page?.off ?? weekday(day) > 4;
+  const both = twoInks(
+    show,
+    [...list, ...mine].map((x) => x.ink),
+  );
   const foot = mine.length > 0 && (
     <div className="pp-habits" style={{ paddingLeft: mm(M.gut) }}>
       {mine.map((h) => (
         <span key={h.id} className={h.ink}>
-          <Box on={isDone(h, day)} seed={`${h.id}@${day}`} />
+          <Box on={isDone(h, day)} seed={`${h.id}@${day}`} marks={marks} />
           <span className="pt">{h.text}</span>
         </span>
       ))}
@@ -211,27 +239,28 @@ export function DayPaper({ day, page, habits, size, show, hours, start }: { day:
   );
   const lined = Math.floor(body / M.step);
   return (
-    <>
-      <div className="pp pp-measure" aria-hidden="true" style={useInk(M.step)} ref={box}>
+    <PaperLook.Provider value={lookOf(show)}>
+      <div className={`${classOf(show)} pp-measure`} aria-hidden="true" style={inkOf(M.step, show)} ref={box}>
         <div className="pp-list" style={grid}>
           {rows(0)}
           {foot}
         </div>
       </div>
       {plan.cuts.map((from, i) => (
-        <PageBox key={i} size={size} wide={false} pad={M.pad} step={M.step}>
-          <header className={`pp-head${(page?.off ?? weekday(day) > 4) ? ' off' : ''}`} style={{ height: mm(M.head) }}>
+        <PageBox key={i} size={size} wide={false} pad={M.pad} step={M.step} show={show} both={both}>
+          <header className={`pp-head${off ? ' off' : ''}`} style={{ height: mm(M.head) }}>
             <span className="pp-n num">{d}</span>
             <span className="pp-m num">
               {MONTHS[m - 1]} {y}
             </span>
-            <span className="pp-w">{WEEKDAYS[weekday(day)]}</span>
+            <span className="pp-w">{[WEEKDAYS[weekday(day)], unusual(day, off)].filter(Boolean).join(', ')}</span>
+            {both && <Key />}
             <span className="pp-sum num">{i ? `лист ${i + 1}` : done ? `Сделано ${done} из ${tasks.length}` : ''}</span>
           </header>
           <div className="pp-body" style={{ height: mm(lined * M.step) }}>
             <div className="pp-list" style={i ? { ...grid, width: mm(inner) } : grid}>
               <Rules n={lined - (foot && !i ? plan.foot : 0)} />
-              <i className="pp-margin" style={{ left: mm(M.gut - 1.5) }} />
+              <Margin at={M.gut - 1.5} />
               {rows(from, plan.cuts[i + 1])}
             </div>
             {i === 0 && foot}
@@ -239,7 +268,7 @@ export function DayPaper({ day, page, habits, size, show, hours, start }: { day:
           </div>
         </PageBox>
       ))}
-    </>
+    </PaperLook.Provider>
   );
 }
 
@@ -275,10 +304,15 @@ function Hours({ list, width, height, chosen, start }: { list: Line[]; width: nu
 type Cell = { i: number; from: number; to: number; rows: number };
 type Spread = [Cell[], Cell[]];
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+/** Сколько целых шагов займут строки. */
+const whole = (n: number) => Math.ceil(n - 0.01);
 
 /** Обычная неделя — разворот: понедельник — среда слева, остальное справа; `null` — на лист не помещается. */
 function spread(steps: number[][], room: number): Spread[] | null {
-  const rows = share(room, steps.map(sum));
+  const rows = share(
+    room,
+    steps.map((list) => whole(sum(list))),
+  );
   if (rows[0] + rows[1] + rows[2] > room) return null;
   const cell = (i: number): Cell => ({ i, from: 0, to: steps[i].length, rows: rows[i] });
   return [[[0, 1, 2].map(cell), [3, 4, 5, 6].map(cell)]];
@@ -304,7 +338,7 @@ function flow(steps: number[][], room: number): Spread[] {
       }
       used += n;
     });
-    const rows = Math.min(left, used + 1);
+    const rows = Math.min(left, whole(used) + 1);
     cols[cols.length - 1].push({ i, from, to: list.length, rows });
     left -= rows;
   });
@@ -341,7 +375,7 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || printing()) return;
-    const steps = [...el.querySelectorAll('.pw-lines')].map((x) => [...x.querySelectorAll<HTMLElement>('.pl')].map((l) => Math.round(l.offsetHeight / (step * PX))));
+    const steps = [...el.querySelectorAll('.pw-lines')].map((x) => [...x.querySelectorAll<HTMLElement>('.pl')].map((l) => stepsOf(l, step * PX, show)));
     const one = spread(steps, room);
     if (!one && k < tries - 1) return setK(k + 1);
     const next = one ?? flow(steps, room);
@@ -359,11 +393,17 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
       ))}
     </div>
   );
+  const off = (i: number) => pages[i]?.off ?? i > 4;
+  const both = twoInks(
+    show,
+    [...lists.flat(), ...ribbons.map((r) => r.line), ...mine].map((x) => x.ink),
+  );
   const cell = ({ i, from, to, rows }: Cell) => (
-    <section key={i} className={`pw-cell${(pages[i]?.off ?? i > 4) ? ' off' : ''}`} style={{ height: mm(rows * step), gridTemplateColumns: `${mm(M.date)} minmax(0, 1fr)` }}>
+    <section key={i} className={`pw-cell${off(i) ? ' off' : ''}`} style={{ height: mm(rows * step), gridTemplateColumns: `${mm(M.date)} minmax(0, 1fr)` }}>
       <Rules n={rows - 1} from={M.date} />
       <span className="pw-date">
         <b className="num">{parts(days[i]).d}</b> {SHORT[i]}
+        <small>{unusual(days[i], off(i)).split(' ')[0]}</small>
       </span>
       {lines(i, from, to)}
     </section>
@@ -371,7 +411,7 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
   const leaf = (cells: Cell[]) => (
     <div className="pw-col" style={{ width: mm(col) }}>
       {cells.map(cell)}
-      <i className="pp-margin" style={{ left: mm(M.date), bottom: 0 }} />
+      <Margin at={M.date} />
       {ribbons.map((r) => {
         const own = cells.filter((c) => covers(r, days[c.i]));
         if (!own.length) return null;
@@ -390,24 +430,27 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
       <span>
         {range(week, add(week, 6))} {parts(add(week, 6)).y}
       </span>
-      {n > 0 && <span className="pp-sum">лист {n + 1}</span>}
+      <span className="pw-right">
+        {both && <Key />}
+        {n > 0 && <span className="pp-sum">лист {n + 1}</span>}
+      </span>
     </header>
   );
   /** Привычки и чистые линейки рядом с ними. */
   const under = (hs: number, lines: number) => (
     <div className="pw-band" style={{ '--hs': mm(hs) } as CSSProperties}>
-      <WeekHabits habits={mine} days={days} width={col} />
+      <WeekHabits habits={mine} days={days} width={col} marks={lookOf(show).marks} />
       <div className="pw-notes" style={{ width: mm(col) }}>
         <span className="pw-title">Заметки</span>
-        {Array.from({ length: lines }, (_, i) => (
+        {Array.from({ length: show.plain ? 0 : lines }, (_, i) => (
           <i key={i} />
         ))}
       </div>
     </div>
   );
   return (
-    <>
-      <div className="pp pp-measure" aria-hidden="true" style={useInk(step)} ref={box}>
+    <PaperLook.Provider value={lookOf(show)}>
+      <div className={`${classOf(show)} pp-measure`} aria-hidden="true" style={inkOf(step, show)} ref={box}>
         {days.map((d, i) => (
           <div key={d} style={{ width: mm(col - M.date) }}>
             {lines(i)}
@@ -415,7 +458,7 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
         ))}
       </div>
       {plan.map((cols, n) => (
-        <PageBox key={n} size={size} wide pad={M.pad} step={step}>
+        <PageBox key={n} size={size} wide pad={M.pad} step={step} show={show} both={both}>
           {head(n)}
           <div className="pw-body" style={{ height: mm(room * step) }}>
             {cols.map((c, i) => (
@@ -426,17 +469,17 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
         </PageBox>
       ))}
       {apart && (
-        <PageBox size={size} wide pad={M.pad} step={step}>
+        <PageBox size={size} wide pad={M.pad} step={step} show={show} both={both}>
           {head(plan.length)}
           {under(M.habit * 1.3, Math.floor((body - 3) / (M.habit * 1.3)))}
         </PageBox>
       )}
-    </>
+    </PaperLook.Provider>
   );
 }
 
 /** Привычки на неделю: отметить можно и ручкой. */
-function WeekHabits({ habits, days, width }: { habits: Habit[]; days: Day[]; width: number }) {
+function WeekHabits({ habits, days, width, marks }: { habits: Habit[]; days: Day[]; width: number; marks: Marks }) {
   return (
     <div className="pw-habits" style={{ width: mm(width) }}>
       <div>
@@ -452,7 +495,7 @@ function WeekHabits({ habits, days, width }: { habits: Habit[]; days: Day[]; wid
           <span className="pt">{h.text}</span>
           {days.map((d) => (
             <span key={d} className="pw-wd">
-              {due(h, d) && <Box on={isDone(h, d)} seed={`${h.id}@${d}`} />}
+              {due(h, d) && <Box on={isDone(h, d)} seed={`${h.id}@${d}`} marks={marks} />}
             </span>
           ))}
         </div>
