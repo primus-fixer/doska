@@ -588,6 +588,9 @@ def photos(app):
     step("Фото")
     page, today = app.main, app.today()
     id_ = app.write("Сверить шкаф №3")
+    # Записано мимо экрана — пусть перечитает.
+    page.reload()
+    page.wait_for_selector(".datehead", timeout=30000)
     folder = os.path.join(TEMP, "снимки")
     os.makedirs(folder, exist_ok=True)
 

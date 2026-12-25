@@ -543,6 +543,8 @@ export default function App() {
               {TABS.map((t) => item(t, '', 22))}
             </nav>
           )}
+          {/* «Доступна версия X — Обновить»: проверка при запуске и раз в 6 часов. Место ему дают стили окна. */}
+          {!locked && <UpdateNotice api={api} />}
         </div>
         {drag && (
           <div className={`ghost entry ${drag.line.ink}${over?.end ? ` aside${over.day === null ? ' up' : ''}` : ''}`} style={{ width: drag.w }}>
@@ -560,8 +562,6 @@ export default function App() {
         {!locked && sheet?.type === 'print' && <PrintSheet what={sheet.what} />}
         {!locked && sheet?.type === 'photos' && <PhotosView key={sheet.line.id} line={sheet.line} at={sheet.at} />}
         {!locked && sheet?.type === 'keys' && <KeysSheet groups={KEYS} onClose={desk.closeSheet} />}
-        {/* «Доступна версия X — Обновить»: проверка при запуске и раз в 6 часов. */}
-        {!locked && <UpdateNotice api={api} />}
         {locked && lock && <LockScreen key={lockKey} status={lock} api={api} names={{ name: NAME, nameAcc: NAME_ACC }} onUnlocked={onUnlocked} />}
         {pinFlow && !locked && (
           <PinFlow
