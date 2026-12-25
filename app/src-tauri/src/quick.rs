@@ -7,6 +7,7 @@ use crate::{err, ring, AppState, Res};
 use doska_core::parse::Read;
 use doska_core::quick::{self, Added, Quick};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -23,8 +24,20 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
+/// Сколько ждать с окошком после запуска: сначала — страница дня, ради которой «Доску» открыли.
+const LATER: Duration = Duration::from_millis(1500);
+
 /// Окно — заранее, скрытым; потом клавиши.
 pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LATER);
+        open(&app);
+        register(&app);
+    });
+}
+
+fn open(app: &AppHandle) {
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#quick".into()))
         .title("Новое дело — Доска")
         .inner_size(SIZE.0, SIZE.1)
@@ -55,7 +68,6 @@ pub fn start(app: &AppHandle) {
         }
         Err(e) => eprintln!("окошко быстрого ввода: {e}"),
     }
-    register(app);
 }
 
 /// Ставит окошко посередине того экрана, на котором курсор, на треть высоты сверху.
@@ -164,11 +176,13 @@ pub fn quick_hide(window: WebviewWindow) {
 
 #[cfg(test)]
 mod tests {
-    /// Настройки WebView2 у окон обязаны совпадать, иначе в Windows окошко быстрого ввода не откроется.
+    /// Настройки WebView2 у окон обязаны совпадать, иначе в Windows окошко быстрого ввода не откроется. Главное окно
+    /// создаётся скрытым: показывает его `desktop_start`.
     #[test]
-    fn both_windows_have_the_same_scroll_bars() {
+    fn the_windows_get_along() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let main = &conf["app"]["windows"][0];
         assert_eq!((main["scrollBarStyle"].as_str(), main["additionalBrowserArgs"].as_str()), (Some("fluentOverlay"), None));
+        assert_eq!(main["visible"].as_bool(), Some(false));
     }
 }

@@ -274,6 +274,12 @@ fn the_morning_and_the_evening() {
     Prefs { morning: Some(hm("08:00")), evening: Some(hm("21:00")), ..Prefs::default() }.keep(&st).unwrap();
     ask(&st, "07:00");
     assert_eq!((ask(&st, "08:00").show, ask(&st, "21:00").show), (vec![], vec![]));
+    // Одно дело — «первым» его не назвать.
+    let mut st = Tmp::new().store("c");
+    add(&mut st, &c, at(1, DAY, "15:00", "Каток"));
+    Prefs { morning: Some(hm("08:00")), ..Prefs::default() }.keep(&st).unwrap();
+    ask(&st, "07:00");
+    assert_eq!(said(&ask(&st, "08:00")), ["Сегодня 1 дело, в 15:00 | "]);
 }
 
 #[test]

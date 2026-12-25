@@ -20,6 +20,7 @@
         "minWidth": 380,
         "minHeight": 600,
         "decorations": false,
+        "visible": false,
         "scrollBarStyle": "fluentOverlay"
       }
     ],
@@ -46,7 +47,8 @@
           "Russian",
           "English"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   },

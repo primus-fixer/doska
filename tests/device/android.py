@@ -85,7 +85,6 @@ class Node:
         self.text, self.desc = (e.get(k, "").replace("\xa0", " ") for k in ("text", "content-desc"))
         self.id, self.cls = e.get("resource-id", ""), e.get("class", "")
         self.box = [int(x) for x in re.findall(r"-?\d+", e.get("bounds", "[0,0][0,0]"))]
-        self.long = e.get("long-clickable") == "true"
 
     @property
     def middle(self):
@@ -305,9 +304,12 @@ def main(apk):
 
 
 def frame(n):
-    """Границы виджета, в котором стоит `n`: наименьшее из того, что держит главный экран и что можно подержать."""
-    over = [h.box for h in screen() if h.long and h.box[0] <= n.middle[0] <= h.box[2] and h.box[1] <= n.middle[1] <= h.box[3]]
-    return min(over, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if over else None
+    """Границы виджета, в котором стоит `n`: у корня его разметки номер android:id/background."""
+    over = [h for h in screen() if h.box[0] <= n.middle[0] <= h.box[2] and h.box[1] <= n.middle[1] <= h.box[3]]
+    root = next((h for h in over if h.id == "android:id/background"), None)
+    if not root:
+        print("  вокруг:", [(h.cls, h.id, h.box) for h in over])
+    return root and root.box
 
 
 def previews():
@@ -448,6 +450,8 @@ def clocks(page):
 def looks(page):
     step("Оформления и темы (20)")
     for look, paper in [("paper", "line"), ("board", "line"), ("plain", "line")]:
+        # Оформление меняют в открытой «Доске»: спрятанную Android может и усыпить.
+        launch(page)
         page.js(f"localStorage.setItem('doska.look', '{look}'); localStorage.setItem('doska.paper', '{paper}'); localStorage.setItem('doska.mode', 'system'); location.reload()")
         time.sleep(3)
         page.connect()
@@ -504,7 +508,7 @@ def resize():
     was = count()
     box = frame(find("Отметить:"))
     if not box:
-        return check("рамка виджета нашлась", False, [n for n in screen() if n.long])
+        return check("рамка виджета нашлась", False)
     a, b, c, d = box
     x = (a + c) // 2
     sh(f"input swipe {x} {d - 60} {x} {d - 60} 1200")

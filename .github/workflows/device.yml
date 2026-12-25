@@ -150,13 +150,13 @@ jobs:
       - name: Отпечаток исходников
         id: sources
         shell: bash
-        run: echo "hash=${{ hashFiles('Cargo.lock', 'crates/**', 'app/package-lock.json', 'app/index.html', 'app/src/**', 'app/src-tauri/src/**', 'app/src-tauri/Cargo.toml', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/capabilities/**') }}" >> "$GITHUB_OUTPUT"
-      - name: Готовая программа
+        run: echo "hash=${{ hashFiles('Cargo.lock', 'crates/**', 'app/package-lock.json', 'app/index.html', 'app/src/**', 'app/src-tauri/src/**', 'app/src-tauri/Cargo.toml', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/windows/**', 'app/src-tauri/capabilities/**') }}" >> "$GITHUB_OUTPUT"
+      - name: Готовый установщик
         id: built
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ready
-          key: device-exe-${{ steps.sources.outputs.hash }}
+          key: device-setup-${{ steps.sources.outputs.hash }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         if: steps.built.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -183,21 +183,21 @@ jobs:
         working-directory: app
         run: |
           npm ci
-          npm run tauri build -- --no-bundle
+          npm run tauri build -- --bundles nsis
           mkdir -p ../ready
-          cp ../target/release/doska.exe ../ready/
+          cp ../target/release/bundle/nsis/*-setup.exe ../ready/doska-setup.exe
       # Сразу, а не в конце: проверка может не пройти, а сборка уже готова.
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: steps.built.outputs.cache-hit != 'true'
         with:
           path: ready
-          key: device-exe-${{ steps.sources.outputs.hash }}
+          key: device-setup-${{ steps.sources.outputs.hash }}
       - name: Проверка
         env:
           PYTHONUTF8: 1
         run: |
           pip install --quiet playwright comtypes uiautomation pillow
-          python -u tests/device/windows.py ready/doska.exe
+          python -u tests/device/windows.py ready/doska-setup.exe
       - name: Снимки экрана
         if: always()
         env:

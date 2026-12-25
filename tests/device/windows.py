@@ -1,9 +1,10 @@
-"""«Доска» на настоящей Windows: уведомления с кнопками, работа без окна, окошко быстрого ввода.
+"""«Доска» на настоящей Windows: установка, уведомления с кнопками, работа без окна, окошко быстрого ввода, удаление.
 
-    python tests/device/windows.py target/release/doska.exe
+    python tests/device/windows.py doska-setup.exe
 
-Нужны пакеты playwright, comtypes, uiautomation и pillow. С экраном «Доски» проверка говорит через отладку WebView2, кнопки
-уведомлений нажимает и мышью, и так, как их нажатие передаёт Windows, — через COM. Снимки — в tests/device/shots.
+Нужны пакеты playwright, comtypes, uiautomation и pillow. «Доска» ставится установщиком и запускается своим ярлыком — как у
+человека. С её экраном проверка говорит через отладку WebView2, кнопки уведомлений нажимает и мышью, и так, как их нажатие
+передаёт Windows, — через COM. Снимки — в tests/device/shots.
 """
 
 import ctypes
@@ -19,6 +20,7 @@ import winreg
 from ctypes import wintypes
 
 import comtypes
+import comtypes.client
 from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
 from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
@@ -26,10 +28,11 @@ from playwright.sync_api import sync_playwright
 APP_ID = "io.github.primusfixer.doska"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOTS = os.path.join(HERE, "shots")
-LOG = os.path.join(os.environ["TEMP"], "doska.log")
+TEMP = os.environ["TEMP"]
 user32 = ctypes.windll.user32
 passed, failed = 0, []
-sys.stdout.reconfigure(encoding="utf-8")
+if sys.stdout:
+    sys.stdout.reconfigure(encoding="utf-8")
 
 
 def shot(name):
@@ -49,6 +52,7 @@ def check(name, good, info=""):
         failed.append(name)
         print(f"✗ {name} → {info}", flush=True)
         shot(f"нет-{len(failed)}")
+    return bool(good)
 
 
 def step(name):
@@ -70,45 +74,46 @@ def until(f, secs=15, every=0.3):
 # ---------- Обычный пользователь ----------
 
 
-class Startup(ctypes.Structure):
-    _fields_ = [("cb", wintypes.DWORD), ("reserved", wintypes.LPWSTR), ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR), ("numbers", wintypes.DWORD * 8), ("show", wintypes.WORD), ("size", wintypes.WORD), ("bytes", ctypes.c_void_p), ("std", wintypes.HANDLE * 3)]
+def pids(name):
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {name}"], capture_output=True, text=True, errors="replace").stdout
+    return [int(x) for x in re.findall(r'^"[^"]+","(\d+)"', out, re.M)]
 
 
-class Process(ctypes.Structure):
-    _fields_ = [("process", wintypes.HANDLE), ("thread", wintypes.HANDLE), ("pid", wintypes.DWORD), ("tid", wintypes.DWORD)]
+def rights(pid):
+    """С какими правами работает программа (0x2000 — обычные, 0x3000 — администратора) и в каком сеансе входа."""
+    adv, ker = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    ker.OpenProcess.restype = wintypes.HANDLE
+    adv.GetSidSubAuthorityCount.restype, adv.GetSidSubAuthority.restype = ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(wintypes.DWORD)
+    process, token, n, buf = ker.OpenProcess(0x1000, False, pid), wintypes.HANDLE(), wintypes.DWORD(), ctypes.create_string_buffer(512)
+    if not process or not adv.OpenProcessToken(wintypes.HANDLE(process), 8, ctypes.byref(token)):
+        return None
+    adv.GetTokenInformation(token, 25, buf, 512, ctypes.byref(n))
+    sid = ctypes.c_void_p(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0])
+    level = adv.GetSidSubAuthority(sid, adv.GetSidSubAuthorityCount(sid)[0] - 1)[0]
+    adv.GetTokenInformation(token, 10, buf, 512, ctypes.byref(n))
+    return hex(level), hex(int.from_bytes(buf.raw[8:16], "little"))
 
 
-class Label(ctypes.Structure):
-    _fields_ = [("sid", ctypes.c_void_p), ("attributes", wintypes.DWORD)]
+def by_shell(target):
+    """Запускает так, как двойное нажатие в Проводнике: с правами и в сеансе того, кто вошёл в Windows. Сама проверка на
+    сервере GitHub работает от администратора, а «Доска» и её уведомления так не живут."""
+    subprocess.run(["explorer.exe", target])
 
 
-def as_user(args, wait=None, **env):
-    """Запускает программу с правами обычного пользователя, а не администратора, как сервер GitHub: так её запускает человек.
-    С `wait` ждёт столько секунд и возвращает код выхода, без него — номер процесса."""
-    adv, ker = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+def link(name, target, args=""):
+    """Ярлык: через него Проводник запускает и с аргументами."""
+    path = os.path.join(TEMP, f"{name}.lnk")
+    s = comtypes.client.CreateObject("WScript.Shell", dynamic=True).CreateShortcut(path)
+    s.TargetPath, s.Arguments, s.WorkingDirectory = target, args, TEMP
+    s.Save()
+    return path
 
-    def done(ok):
-        if not ok:
-            raise ctypes.WinError(ctypes.get_last_error())
 
-    level, token, sid = wintypes.HANDLE(), wintypes.HANDLE(), ctypes.c_void_p()
-    done(adv.SaferCreateLevel(2, 0x20000, 1, ctypes.byref(level), None))
-    done(adv.SaferComputeTokenFromLevel(level, None, ctypes.byref(token), 0, None))
-    # Средний уровень доверия — как у всего, что запущено без «от имени администратора».
-    done(adv.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)))
-    label = Label(sid, 0x20)
-    done(adv.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label)))
-    block = "".join(f"{k}={v}\0" for k, v in sorted({**os.environ, **env}.items(), key=lambda x: x[0].upper())) + "\0"
-    start, made = Startup(), Process()
-    start.cb = ctypes.sizeof(start)
-    line = ctypes.create_unicode_buffer(" ".join(args) if args[0] == "cmd" else subprocess.list2cmdline(args))
-    done(adv.CreateProcessAsUserW(token, None, line, None, None, False, 0x400, ctypes.create_unicode_buffer(block, len(block)), None, ctypes.byref(start), ctypes.byref(made)))
-    if wait is None:
-        return made.pid
-    ker.WaitForSingleObject(made.process, wait * 1000)
-    code = wintypes.DWORD()
-    ker.GetExitCodeProcess(made.process, ctypes.byref(code))
-    return code.value
+def variable(name, value):
+    """Переменная среды у пользователя: её увидит и то, что запускает сама Windows."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
+    user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 3000, None)
 
 
 # ---------- Окна и клавиши ----------
@@ -198,38 +203,78 @@ def registry(path, name=""):
         return winreg.QueryValueEx(k, name)[0]
 
 
+def known(path):
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
+        return True
+    except OSError:
+        return False
+
+
 def activate(clsid, args):
-    """Нажатие на уведомление — так, как его передаёт Windows: через COM, от обычного пользователя."""
-    code = as_user([sys.executable, os.path.abspath(__file__), "--нажать", clsid, args], wait=60)
-    if code:
-        print(f"  COM: код {code:#x}", flush=True)
-    return code == 0
+    """Нажатие на уведомление — так, как его передаёт Windows: через COM, от того, кто вошёл."""
+    done = os.path.join(TEMP, "pressed.txt")
+    if os.path.exists(done):
+        os.remove(done)
+    quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    by_shell(link("press", quiet, f'"{os.path.abspath(__file__)}" --нажать "{clsid}" "{args}" "{done}"'))
+    said = until(lambda: open(done, encoding="utf-8").read(), 60)
+    if said != "да":
+        print("  COM:", said, flush=True)
+    return said == "да"
 
 
-def press_toast(clsid, args):
-    server = comtypes.CoCreateInstance(GUID(clsid), interface=Callback, clsctx=comtypes.CLSCTX_LOCAL_SERVER)
-    server.Activate(APP_ID, args, None, 0)
+def press_toast(clsid, args, done):
+    try:
+        server = comtypes.CoCreateInstance(GUID(clsid), interface=Callback, clsctx=comtypes.CLSCTX_LOCAL_SERVER)
+        server.Activate(APP_ID, args, None, 0)
+        said = "да"
+    except Exception as e:  # noqa: BLE001 — расскажет проверка
+        said = repr(e)
+    with open(done, "w", encoding="utf-8") as f:
+        f.write(said)
+
+
+def events():
+    """Что Windows записала об уведомлениях и COM за последнюю минуту."""
+    script = """
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$since = (Get-Date).AddSeconds(-60)
+foreach ($log in 'System', 'Application', 'Microsoft-Windows-PushNotification-Platform/Operational') {
+  Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -MaxEvents 40 -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -match 'COM|PushNotification|Immersive|Error' } |
+    ForEach-Object { '{0:HH:mm:ss} {1} {2} {3}' -f $_.TimeCreated, $_.ProviderName, $_.Id, ($_.Message -replace '\\s+', ' ') }
+}"""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True).stdout.decode("utf-8", "replace")
+    print("  журнал Windows:\n" + "\n".join("    " + x[:300] for x in out.splitlines()))
 
 
 # ---------- «Доска» ----------
 
 
 class Doska:
-    def __init__(self, exe):
-        self.exe, self.pw = os.path.abspath(exe), sync_playwright().start()
+    def __init__(self, exe, icon):
+        self.exe, self.icon, self.pw = exe, icon, sync_playwright().start()
 
-    def start(self, *args):
-        # Через cmd: так ошибки «Доски» попадают в файл.
-        as_user(["cmd", "/s", "/c", f'""{self.exe}" {" ".join(args)} 2>> "{LOG}""'], WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
+    def start(self):
+        since = time.time()
+        by_shell(self.icon)
+        until(lambda: visible("Доска"), 40, 0.05)
+        seen = time.time() - since
         self.connect()
+        print(f"  окно — через {seen:.1f} с, страница — через {time.time() - since:.1f} с", flush=True)
 
     def connect(self):
-        targets = lambda: [t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3).read()) if t["type"] == "page"]  # noqa: E731
-        if len(until(lambda: len(targets()) > 1 and targets(), 40, 1) or []) < 2:
-            print("  экраны:", until(targets, 1))
+        """Ждёт оба экрана: главный и — чуть позже — окошко быстрого ввода."""
+
+        def targets():
+            all_ = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3).read())
+            urls = [t["url"] for t in all_ if t["type"] == "page"]
+            return any("#quick" in u for u in urls) and any("tauri.localhost" in u and "#quick" not in u for u in urls)
+
+        until(targets, 60)
         self.browser = self.pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
         pages = [p for c in self.browser.contexts for p in c.pages]
-        print("  экраны:", [p.url for p in pages])
         self.quick = next(p for p in pages if "#quick" in p.url)
         self.main = next(p for p in pages if p is not self.quick)
         self.main.wait_for_selector(".datehead", state="attached", timeout=30000)
@@ -258,8 +303,9 @@ class Doska:
             self.browser.close()
         except Exception:  # noqa: BLE001
             pass
-        subprocess.run(["taskkill", "/F", "/T", "/IM", "doska.exe"], capture_output=True)
-        time.sleep(1.5)
+        kill()
+        until(lambda: not running(), 5)
+        time.sleep(1)
 
 
 def soon(app, minutes=1):
@@ -268,10 +314,34 @@ def soon(app, minutes=1):
     return at.strftime("%H:%M")
 
 
-def main(exe):
-    app = Doska(exe)
-    app.start()
+def install(setup):
+    """Ставит «Доску», как человек, но молча; возвращает программу и ярлык из меню «Пуск»."""
+    step("Установка")
+    by_shell(link("setup", os.path.abspath(setup), "/S"))
+    exe = os.path.join(os.environ["LOCALAPPDATA"], "Doska", "doska.exe")
+    menu = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")
+    icon = until(lambda: next(os.path.join(d, f) for d, _, files in os.walk(menu) for f in files if f == "Doska.lnk"), 120, 1)
+    check("поставлена", os.path.exists(exe) and icon, (os.path.exists(exe), icon))
+    until(lambda: not pids(os.path.basename(setup)), 30)
+    return exe, icon
+
+
+def uninstall(app):
+    step("Удаление")
+    by_shell(link("remove", os.path.join(os.path.dirname(app.exe), "uninstall.exe"), "/S"))
+    check("программы нет", until(lambda: not os.path.exists(app.exe), 60, 1))
+    clsid = r"Software\Classes\CLSID\{75d29b27-9ba8-442b-b32e-39ebfa8fa891}"
+    check("в реестре следов нет", until(lambda: not known(clsid) and not known(rf"Software\Classes\AppUserModelId\{APP_ID}"), 15))
+
+
+def main(setup):
     print("Windows", sys.getwindowsversion(), "экран", ImageGrab.grab().size)
+    variable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--remote-debugging-port=9222")
+    app = Doska(*install(setup))
+    look = lambda *names: [print("  права:", n, [rights(p) for p in pids(n)], flush=True) for n in names]  # noqa: E731
+    look("explorer.exe", "sihost.exe", "ShellExperienceHost.exe", os.path.basename(sys.executable))
+    app.start()
+    look("doska.exe")
     step("Запуск")
     check("«Доска» открылась", visible("Доска"))
     shot("01-доска")
@@ -326,13 +396,13 @@ def main(exe):
     shot("04-напоминание")
     clicked = click("Сделано")
     print("  кнопка мышью:", clicked)
-    if clicked:
-        check("«Сделано» мышью: дело отмечено", until(lambda: app.line(id_)["state"] == "done", 8), app.line(id_))
-        app.call("line_mark", id=id_, mark=None, session=None)
-    activate(clsid, f"done|{id_}|{app.today()}")
-    check("«Сделано»: дело отмечено", until(lambda: app.line(id_)["state"] == "done", 8), app.line(id_))
+    if clicked and not check("«Сделано» мышью: дело отмечено", until(lambda: app.line(id_)["state"] == "done", 8), app.line(id_)):
+        events()
     said = until(lambda: toasts().get("said"), 6)
     print("  ответ:", words(said) if said else said)
+    app.call("line_mark", id=id_, mark=None, session=None)
+    activate(clsid, f"done|{id_}|{app.today()}")
+    check("«Сделано»: дело отмечено", until(lambda: app.line(id_)["state"] == "done", 8), app.line(id_))
     check("и на странице тоже", until(lambda: app.main.locator(".entry.is-done", has_text="Забрать посылку").count() == 1, 5))
     check("напоминание убрано", until(lambda: id_ not in toasts(), 8), list(toasts()))
     activate(clsid, f"undo|said|{app.today()}")
@@ -368,20 +438,16 @@ def main(exe):
     id3 = app.write("Полить цветы")
     app.kill()
     check("не работает", not visible("Доска") and not running())
-    # Запуская программу сама, Windows берёт переменные из реестра пользователя: через них отладка WebView2 включится и там.
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
-        winreg.SetValueEx(k, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", 0, winreg.REG_SZ, "--remote-debugging-port=9222")
-    user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 3000, None)
     check("нажали «Сделано» — Windows запустила её сама", activate(clsid, f"done|{id3}|{datetime.date.today().isoformat()}") and until(running, 10))
     time.sleep(5)
     check("без окна", not visible("Доска"), window("Доска"))
-    as_user([app.exe], wait=20)
+    by_shell(app.icon)
     check("второй запуск показывает окно", until(lambda: visible("Доска"), 8))
+    app.connect()
+    check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
     shot("07-после")
     app.kill()
-    app.start()
-    check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
-    app.kill()
+    uninstall(app)
 
 
 def iter_values(path):
@@ -393,8 +459,11 @@ def iter_values(path):
 
 
 def running():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq doska.exe"], capture_output=True).stdout
-    return b"doska.exe" in out
+    return bool(pids("doska.exe"))
+
+
+def kill():
+    subprocess.run(["taskkill", "/F", "/T", "/IM", "doska.exe"], capture_output=True)
 
 
 def click(label):
@@ -406,6 +475,7 @@ def click(label):
         if not b.Exists(4, 0.5):
             return False
         r = b.BoundingRectangle
+        print("  кнопка:", b.ClassName, b.AutomationId, r, "в окне", b.GetTopLevelControl().ClassName, b.GetTopLevelControl().Name)
         user32.SetCursorPos((r.left + r.right) // 2, (r.top + r.bottom) // 2)
         time.sleep(0.2)
         user32.mouse_event(2, 0, 0, 0, 0)
@@ -419,15 +489,12 @@ def click(label):
 
 if __name__ == "__main__":
     if sys.argv[1] == "--нажать":
-        press_toast(*sys.argv[2:4])
+        press_toast(*sys.argv[2:5])
         sys.exit(0)
     try:
         main(sys.argv[1])
     finally:
         shot("конец")
-        subprocess.run(["taskkill", "/F", "/T", "/IM", "doska.exe"], capture_output=True)
-        if os.path.exists(LOG):
-            with open(LOG, encoding="utf-8", errors="replace") as log:
-                print("Журнал «Доски»:\n" + log.read()[-4000:])
+        kill()
         print(f"\n{passed} верно, {len(failed)} нет" + (": " + "; ".join(failed) if failed else ""))
     sys.exit(1 if failed else 0)

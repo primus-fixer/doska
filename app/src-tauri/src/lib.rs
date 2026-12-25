@@ -195,8 +195,8 @@ fn open_page(app: &tauri::AppHandle, day: &str, what: &str) {
     let _ = app.emit(tauri_plugin_doska_day::OPENED, ());
 }
 
-/// Уведомления, значок рядом с часами, окошко быстрого ввода — и показывать ли окно: вместе с компьютером «Доска»
-/// запускается без него.
+/// Уведомления, значок рядом с часами, окошко быстрого ввода — и главное окно: оно создано скрытым, потому что вместе с
+/// компьютером «Доска» запускается без него.
 #[cfg(desktop)]
 fn desktop_start(app: &tauri::AppHandle) -> Why {
     toast::start(app);
@@ -204,16 +204,18 @@ fn desktop_start(app: &tauri::AppHandle) -> Why {
     if let Err(e) = background::tray(app) {
         eprintln!("{e}");
     }
-    quick::start(app);
     let hidden = kit_tauri::tray::started_hidden() && background::keep_running(app);
     if hidden {
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.hide();
-            guard::on_focus(app, false);
-        }
-        return Why::Clock;
+        guard::on_focus(app, false);
+    } else {
+        kit_tauri::tray::show_main(app);
     }
-    Why::Open
+    quick::start(app);
+    if hidden {
+        Why::Clock
+    } else {
+        Why::Open
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

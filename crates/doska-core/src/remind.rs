@@ -428,7 +428,7 @@ fn morning(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     let first = lines.iter().filter(|l| l.day == Some(today)).filter_map(|l| l.time).filter(|t| c.rank(*t) >= c.rank(c.time())).min_by_key(|t| c.rank(*t));
     let title = match (lines.len(), first) {
         (0, _) => "На сегодня дел нет".into(),
-        (1, Some(t)) => format!("Сегодня {} в {}", how_many(tasks, events), hours(t)),
+        (1, Some(t)) => format!("Сегодня {}, в {}", how_many(tasks, events), hours(t)),
         (_, Some(t)) => format!("Сегодня {}, первое в {}", how_many(tasks, events), hours(t)),
         (_, None) => format!("Сегодня {}", how_many(tasks, events)),
     };

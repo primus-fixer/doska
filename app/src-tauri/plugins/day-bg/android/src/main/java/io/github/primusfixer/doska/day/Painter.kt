@@ -345,6 +345,9 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val b = number(30f, 44f, tones["ink"])
         val flat = hand.printed
         val c = written(if (flat) 15f * frame else size, if (flat) tones["ink"] else tones.ink(ink), if (flat) 500 else hand.weight)
+        // Длинное слово не рвётся посередине: ради него всё дело чуть мельче.
+        val widest = text.split(' ').maxOf { width(it, c) }
+        if (widest > w) c.textSize *= max(0.7f, w / widest * 0.99f)
         val step = if (flat) 21f * frame else 27f * max(1f, size / hand.k / 26)
         val lines = wrap(text, c, w, rows)
         val clock = if (time.isEmpty()) 0f else 38f

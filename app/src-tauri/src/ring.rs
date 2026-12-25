@@ -149,6 +149,8 @@ pub fn pressed(app: &AppHandle, act: &str, tag: &str) {
             let clock = clock(&state, &st);
             remind::act(&mut st, &clock, &act)?
         };
+        // Ответили — в центре уведомлений ему больше делать нечего.
+        crate::toast::drop(&[tag.to_string()]);
         said.iter().for_each(|n| crate::toast::show(app, n));
         changed(app);
         Ok(())
