@@ -687,8 +687,13 @@
   border-left-width: 0.9mm;
 }
 
-.mono .pw-ribbon .pt {
-  line-height: calc(3.7mm / var(--lz));
+/* Рамка съедает ширину ленты: почерк в ней помельче, чтобы хвосты букв её не задевали. */
+.pp.mono .pw-ribbon .pt {
+  line-height: calc(3.5mm / var(--lz));
+}
+
+.pp.mono:not(.plain) .pw-ribbon .pt {
+  font-size: calc(3mm * var(--pp-k) / var(--z));
 }
 
 .mono .pp-blk.pl-done .pt {
