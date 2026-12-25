@@ -8,7 +8,7 @@ import { asNew, useDeskContext } from '../desk';
 import { MarkButton } from '../page/Line';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
 import { KINDS } from '../page/Tray';
-import { notYet, toPhoto } from '../photos';
+import { eachPhoto, notYet } from '../photos';
 import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
@@ -131,15 +131,11 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const addPhotos = async (files: File[]) => {
     if (!files.length) return;
     if (!fresh) return desk.addPhotos(id, files);
-    try {
-      for (const f of files) {
-        const p = await toPhoto(f);
-        shots.current.push(p);
-        change((l) => ({ ...l, photos: [...l.photos, notYet(p)] }));
-      }
-    } catch (e) {
-      desk.say(message(e));
-    }
+    const [, bad] = await eachPhoto(files, (p) => {
+      shots.current.push(p);
+      change((l) => ({ ...l, photos: [...l.photos, notYet(p)] }));
+    });
+    if (bad) desk.say(message(bad));
   };
 
   const { day, zoned, until } = line;

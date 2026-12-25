@@ -5,6 +5,16 @@ name: Проверка на устройствах
 # Проверка на устройствах → Run workflow) перед слиянием того, что касается напоминаний, виджетов или окна.
 on:
   workflow_dispatch:
+    inputs:
+      where:
+        description: Где проверить
+        type: choice
+        options: [везде, Android, Windows]
+        default: везде
+      only:
+        description: "Android: только эти шаги, через пробел (названия — в tests/device/android.py)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -16,6 +26,7 @@ concurrency:
 jobs:
   android:
     name: Android
+    if: inputs.where != 'Windows'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -125,9 +136,11 @@ jobs:
           adb shell getprop ro.build.fingerprint
       - name: Проверка
         timeout-minutes: 45
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           pip install --quiet websocket-client pillow pillow-heif pymupdf
-          python3 -u tests/device/android.py ready/doska.apk
+          python3 -u tests/device/android.py ready/doska.apk $ONLY
       - name: Снимки экрана
         if: always()
         run: |
@@ -142,6 +155,7 @@ jobs:
 
   windows:
     name: Windows
+    if: inputs.where != 'Android'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

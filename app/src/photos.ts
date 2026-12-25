@@ -8,18 +8,34 @@ import { newId } from './book';
 const SIDE = 1600;
 const SMALL = 320;
 
-/** Окно выбора; `camera` — на телефоне сразу камера. */
-export const pickPhotos = async (camera: boolean): Promise<File[]> => imagesOf(await pickFiles({ accept: 'image/*', capture: camera, multiple: !camera }));
+/** Окно выбора; `camera` — на телефоне сразу камера. Галерея называет вид снимка не всегда, поэтому берём всё, что выбрали:
+ * не картинка — так и скажем. */
+export const pickPhotos = (camera: boolean): Promise<File[]> => pickFiles({ accept: 'image/*', capture: camera, multiple: !camera });
 
 export { imagesOf };
 
 /** Снимок из буфера. Word и Excel кладут к тексту ещё и картинку — тогда вставляют текст. */
 export const pasted = (data: DataTransfer | null): File[] => (data?.types.includes('text/plain') ? [] : imagesOf(data?.files));
 
-export async function toPhoto(file: Blob): Promise<NewPhoto> {
+async function toPhoto(file: Blob): Promise<NewPhoto> {
   const img = await openImage(file);
   const full = toJpeg(img, SIDE);
   return { id: newId().slice(0, 8), ...full, small: toJpeg(img, SMALL).data };
+}
+
+/** Снимки по одному: не открылся один — остальные всё равно на месте. Возвращает, сколько вышло и что помешало другим. */
+export async function eachPhoto(files: File[], put: (p: NewPhoto) => unknown): Promise<[number, unknown]> {
+  let n = 0;
+  let bad: unknown = null;
+  for (const f of files) {
+    try {
+      await put(await toPhoto(f));
+      n++;
+    } catch (e) {
+      bad = e;
+    }
+  }
+  return [n, bad];
 }
 
 const urls = new Map<string, Promise<string | null>>();

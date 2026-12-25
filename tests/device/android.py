@@ -1,6 +1,8 @@
 """«Доска» на настоящем Android (эмулятор): напоминания, виджеты, быстрый ввод, фото и печать — в том числе когда она закрыта.
 
-    python3 tests/device/android.py <doska.apk>
+    python3 tests/device/android.py <doska.apk> [шаги]
+
+Шаги — названия функций ниже, когда нужны не все: `photos paper`.
 
 Нужны adb, запущенный эмулятор с правами root (образ без Google Play) и пакеты websocket-client, pillow, pillow-heif и pymupdf. APK — для той же
 архитектуры, собранный с `--features tauri/devtools`: проверка говорит с экраном «Доски» через отладку WebView. Номера в скобках
@@ -125,6 +127,18 @@ def home():
 def shade(open_=True):
     sh("cmd statusbar expand-notifications" if open_ else "cmd statusbar collapse")
     time.sleep(1.2)
+
+
+def unfold(what):
+    """Раскрывает уведомление с такими словами: кнопки сразу видны только у самого верхнего."""
+    nodes = screen()
+    n = find(what, nodes)
+    arrows = [x for x in nodes if x.id.endswith("expand_button")]
+    if n and arrows:
+        near = min(arrows, key=lambda x: abs(x.middle[1] - n.middle[1]))
+        if "expand" in near.desc.lower() or "разверн" in near.desc.lower():
+            sh("input tap {} {}".format(*near.middle))
+            time.sleep(0.7)
 
 
 def notices():
@@ -289,7 +303,7 @@ def add(day, n):
 WIDGETS = ["day", "line", "date", "next", "week", "habits"]
 
 
-def main(apk):
+def main(apk, only=()):
     page = Page()
     adb("root")
     time.sleep(2)
@@ -340,6 +354,30 @@ def main(apk):
     check("телефон спросил про уведомления", tap(lambda n: n.id.endswith("permission_allow_button"), 10))
     check("уведомления разрешены", until(lambda: page.call("reminders")["phone"]["allowed"], 10))
 
+    steps = {
+        "widgets": lambda: widgets(page, r),
+        "previews": lambda: previews(page, water, charge),
+        "icon": lambda: icon(page),
+        "marks": lambda: marks(page),
+        "habits": lambda: habits(page, water, charge),
+        "reminders": lambda: reminders(page, parcel),
+        "share": lambda: share(page),
+        "photos": lambda: photos(page),
+        "paper": lambda: paper(page),
+        "details": lambda: details(page),
+        "clocks": lambda: clocks(page),
+        "looks": lambda: looks(page),
+        "pin": lambda: pin(page),
+        "reboot": lambda: reboot(page),
+        "update": lambda: update(page, apk),
+        "resize": resize,
+    }
+    for name, go in steps.items():
+        if not only or name in only:
+            go()
+
+
+def widgets(page, r):
     step("Виджеты")
     check("главный экран ставит виджеты сам", r["phone"]["pins"])
     for name in WIDGETS:
@@ -357,21 +395,6 @@ def main(apk):
     home()
     pages(4, "04-виджеты")
     print("  процессы:", sh(f"ps -A -o PID,RSS,NAME | grep {APP}").strip().replace("\n", " | "))
-    previews(page)
-    icon(page)
-    marks(page)
-    habits(page, water, charge)
-    reminders(page, parcel)
-    share(page)
-    photos(page)
-    paper(page)
-    details(page)
-    clocks(page)
-    looks(page)
-    pin(page)
-    reboot(page)
-    update(page, apk)
-    resize()
 
 
 def frame(n):
@@ -383,8 +406,11 @@ def frame(n):
     return root and root.box
 
 
-def previews(page):
+def previews(page, water, charge):
     """Картинки для списка виджетов (res/drawable-nodpi/doska_preview_*): вид поменялся — взять отсюда новые."""
+    # И привычки — в разгаре дня: что-то отмечено, что-то наполовину.
+    page.call("habit_mark", id=charge, day=page.today(), amount={"n": 1}, session=None)
+    page.call("habit_mark", id=water, day=page.today(), amount={"n": 5}, session=None)
     # Неделя на картинке — обычная, а не с одним сегодняшним днём.
     extra = [page.add("2026-12-22", "Выставка", kind="event", ink="work", until="2026-12-24")]
     for day, inks in {21: "work own own", 22: "work own", 23: "work work own", 24: "own work", 26: "own own", 27: "own"}.items():
@@ -411,6 +437,8 @@ def previews(page):
         print("  превью", name, whole.size)
     for id_ in extra:
         page.call("line_remove", id=id_, next=False)
+    page.call("habit_mark", id=charge, day=page.today(), amount={"n": 0}, session=None)
+    page.call("habit_mark", id=water, day=page.today(), amount={"n": 3}, session=None)
 
 
 def icon(page):
@@ -483,9 +511,11 @@ def habits(page, water, charge):
     check("прибавилось без открытия «Доски»", until(lambda: page.amount(water) == 5, 10), page.amount(water))
     said = until(lambda: notices().get("said"), 6)
     check("сказано, сколько стало", said and "5 из 8" in " ".join(said), said)
+    unfold("5 из 8")
     tap("Вернуть", 6)
     check("«Вернуть» отнимает", until(lambda: page.amount(water) == 4, 10), page.amount(water))
     check("и напоминание снова на месте", until(lambda: f"habit:{water}" in notices(), 6), notices())
+    unfold("4 из 8 стаканов")
     tap(lambda n: n.text == "Всё", 6)
     check("«Всё» — вся норма", until(lambda: page.amount(water) == 8, 10), page.amount(water))
     shade(False)
@@ -512,9 +542,11 @@ def reminders(page, parcel):
     shot("07-сделано")
     n = notices()
     check("вместо него — ответ с «Вернуть»", parcel not in n and n.get("said", ("",))[0] == "Сделано", n)
+    unfold("Забрать посылку")
     tap("Вернуть", 6)
     check("«Вернуть» снимает отметку", until(lambda: page.line(parcel)["state"] is None, 10))
     check("и возвращает напоминание", until(lambda: parcel in notices(), 6), notices())
+    unfold("Забрать посылку")
     tap("Через час", 6)
     check("«Через час» — новый будильник", until(lambda: any(a[11:16] in ("17:00", "17:01") for a in alarms()), 8), alarms())
     print("  ответ:", notices().get("said"))
@@ -613,6 +645,8 @@ def photos(page):
     at = lambda: len(page.line(id_)["photos"])  # noqa: E731
     was = at()
     touch(page, ".entry .extras")
+    # Что пришло из окна выбора и что на это сказала «Доска» — на случай, если снимков в карточке не окажется.
+    page.js("window.__seen = []; document.addEventListener('change', (e) => e.target.type === 'file' && __seen.push([...e.target.files].map((f) => [f.name, f.type, f.size])), true); document.addEventListener('cancel', () => __seen.push('отмена'), true); addEventListener('unhandledrejection', (e) => __seen.push(String(e.reason))); new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t && __seen.at(-1) !== t) __seen.push(t); }).observe(document.body, { childList: true, subtree: true, characterData: true })")
     touch(page, ".sheet .iconchip", "Из галереи")
     pick = until(lambda: [n for n in screen() if re.search(r"photo taken|снято|^shkaf|^shchit", n.desc + " " + n.text, re.I)], 12)
     shot("11-галерея")
@@ -623,11 +657,16 @@ def photos(page):
     shot("11-галерея-выбраны")
     tap(lambda n: re.search(r"^(add|done|select|open|добавить|готово|выбрать|открыть)\b", n.text.strip(), re.I), 6)
     good = until(lambda: at() == was + 2, 25)
-    check("оба снимка в карточке, и HEIC тоже", good, (was, at()))
+    print("  экран получил:", page.js("__seen"))
+    check("оба снимка в карточке, и HEIC тоже", good, (was, at(), front()))
     time.sleep(1)
     shot("11-карточка-фото")
 
     touch(page, ".sheet .iconchip", "Снять")
+    # Камера нужна и для QR-кода при подключении устройства, поэтому один раз телефон спросит.
+    if until(lambda: "permission" in front().lower(), 5):
+        shot("11-камера-можно")
+        tap(lambda n: n.id.endswith("permission_allow_foreground_only_button"), 5)
     seen = until(lambda: re.search("camera", front(), re.I), 10)
     check("«Снять» открывает камеру", seen, front())
     if seen:
@@ -639,7 +678,7 @@ def photos(page):
         time.sleep(3)
         shot("11-камера-снято")
         tap(lambda n: re.search(r"^(done|ok|accept|готово)$", (n.desc or n.text).strip(), re.I), 8)
-        check("снимок с камеры — в карточке", until(lambda: at() == was + 3, 20), (at(), [n for n in screen() if n.text or n.desc][:20]))
+        check("снимок с камеры — в карточке", until(lambda: at() == was + 3, 20), (at(), page.js("__seen"), front(), [n for n in screen() if n.text or n.desc][:20]))
     left = lambda: sh(f"ls /data/media/0/Android/data/{APP}/files/Pictures 2>/dev/null").split()  # noqa: E731
     print("  файлы камеры:", left())
     touch(page, ".sheet .shot")
@@ -945,7 +984,7 @@ def result():
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], sys.argv[2:])
     finally:
         shot("конец")
         print("\n".join(log("AndroidRuntime|KitBg|FATAL")[-60:]))

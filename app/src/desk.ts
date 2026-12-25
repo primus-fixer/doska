@@ -1,12 +1,12 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, isMobileApp, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
+import { api, isMobileApp, message, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import { amountOf, amountText, isDone } from './habits';
 import type { StrikeApi } from './page/Strike';
-import { toPhoto } from './photos';
+import { eachPhoto } from './photos';
 
 export type Tab = 'day' | 'week' | 'month' | 'someday' | 'search' | 'settings';
 /** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
@@ -490,16 +490,13 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     /** Снимки к строке: «Вернуть» убирает сразу все. */
     async addPhotos(id: string, files: File[]) {
       const key = `photos-${id}-${Date.now()}`;
-      try {
-        let undo: number | null = null;
-        for (const f of files) {
-          const p = await toPhoto(f);
-          undo = (await book.act(() => api.photoAdd(id, p, key))).undo;
-        }
-        if (undo !== null) say({ text: files.length > 1 ? `Добавлено фото: ${files.length}` : 'Фото добавлено', undo });
-      } catch (e) {
-        fail(e);
-      }
+      let undo: number | null = null;
+      const [n, bad] = await eachPhoto(files, async (p) => {
+        undo = (await book.act(() => api.photoAdd(id, p, key))).undo;
+      });
+      if (!n) return void (bad && fail(bad));
+      const text = files.length > 1 ? `Добавлено фото: ${n}` : 'Фото добавлено';
+      say({ text: bad ? `${text}. ${message(bad)}` : text, undo });
     },
     /** Снимок сам по себе — новая заметка на этой странице: подпись пишут сразу. */
     async photoLine(to: Day | null, files: File[]) {
