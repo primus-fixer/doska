@@ -20,9 +20,15 @@ def put():
 
     for path in sorted(glob.glob(os.path.join(HERE, "shots", "*.png"))):
         out = io.BytesIO()
-        Image.open(path).convert("RGB").save(out, "JPEG", quality=84)
-        text = base64.b64encode(out.getvalue()).decode()
         name = os.path.splitext(os.path.basename(path))[0]
+        # Превью виджетов идут в приложение: без потерь и с прозрачными углами.
+        if name.startswith("превью"):
+            Image.open(path).save(out, "WEBP", lossless=True)
+            name += ".webp"
+        else:
+            Image.open(path).convert("RGB").save(out, "JPEG", quality=84)
+            name += ".jpg"
+        text = base64.b64encode(out.getvalue()).decode()
         for i in range(0, len(text), CHUNK):
             print(f"##снимок {name} {text[i:i + CHUNK]}")
 
@@ -36,7 +42,7 @@ def get(log, folder):
             if m:
                 parts.setdefault(m.group(1), []).append(m.group(2))
     for name, chunks in parts.items():
-        with open(os.path.join(folder, f"{name}.jpg"), "wb") as f:
+        with open(os.path.join(folder, name), "wb") as f:
             f.write(base64.b64decode("".join(chunks)))
         print(name)
 

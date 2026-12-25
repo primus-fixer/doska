@@ -118,7 +118,7 @@ jobs:
           export PATH="${ANDROID_HOME}/platform-tools:$PATH"
           echo no | "$TOOLS/avdmanager" create avd --name doska --package "$IMAGE" --device pixel_6
           "${ANDROID_HOME}/emulator/emulator" -accel-check || true
-          nohup "${ANDROID_HOME}/emulator/emulator" -avd doska -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -change-locale ru-RU -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "${ANDROID_HOME}/emulator/emulator" -avd doska -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           if ! timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'; then
             tail -60 "$RUNNER_TEMP/emulator.log"
             adb devices

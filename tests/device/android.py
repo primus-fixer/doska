@@ -18,7 +18,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import websocket
-from PIL import Image
+from PIL import Image, ImageDraw
 
 APP = "io.github.primusfixer.doska"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -287,6 +287,8 @@ def main(apk):
     home()
     pages(3, "04-виджеты")
     print("  процессы:", sh(f"ps -A -o PID,RSS,NAME | grep {APP}").strip().replace("\n", " | "))
+    previews()
+    icon(page)
     marks(page)
     reminders(page, parcel)
     share(page)
@@ -296,6 +298,40 @@ def main(apk):
     reboot(page)
     update(page, apk)
     resize()
+
+
+def previews():
+    """Картинки для списка виджетов (res/drawable-nodpi/doska_preview_*): вид поменялся — взять отсюда новые."""
+    marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, 0 дел"}
+    unit = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+    for name, what in marks.items():
+        n = seek(what)
+        hosts = [h for h in screen() if h.cls.endswith("FrameLayout") and h.long and n and h.box[0] <= n.middle[0] <= h.box[2] and h.box[1] <= n.middle[1] <= h.box[3]]
+        if not hosts:
+            print("  нет рамки виджета", name, n)
+            continue
+        box = min((h.box for h in hosts), key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        shot("рамка")
+        whole = Image.open(os.path.join(SHOTS, "рамка.png")).convert("RGBA").crop(box)
+        # Углы скругляет главный экран: под ними видны обои, а в картинке их быть не должно.
+        mask = Image.new("L", [x * 4 for x in whole.size], 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, mask.width - 1, mask.height - 1], 28 * unit * 4, fill=255)
+        whole.putalpha(mask.resize(whole.size, Image.LANCZOS))
+        whole.save(os.path.join(SHOTS, f"превью-{name}.png"))
+        os.remove(os.path.join(SHOTS, "рамка.png"))
+        print("  превью", name, whole.size)
+
+
+def icon(page):
+    step("Действия значка")
+    known = sh(f"cmd shortcut get-shortcuts --user 0 {APP}")
+    check("«Новое дело» и «Неделя»", "Новое дело" in known and "Неделя" in known, known[:600])
+    sh(f"am start -a {APP}.OPEN -d doska://open/week/ --es what week --es day '' -n {APP}/.MainActivity")
+    check("«Неделя» открывает неделю", until(lambda: page.js("!!document.querySelector('.bottomnav button.on')?.textContent.includes('Неделя')"), 8))
+    sh(f"am start -a {APP}.OPEN -d doska://open//2026-12-26 --es what '' --es day 2026-12-26 -n {APP}/.MainActivity")
+    check("день из виджета «Неделя» открывает его страницу", until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == "26", 8), page.js("document.querySelector('.date')?.textContent"))
+    page.js("[...document.querySelectorAll('.bottomnav button')][0].click()")
+    home()
 
 
 def marks(page):
@@ -424,13 +460,18 @@ def pin(page):
 
 def reboot(page):
     step("Перезагрузка (14)")
-    was = alarms()
+    was, clock = alarms(), now()
     adb("reboot")
     time.sleep(5)
     subprocess.run(["adb", "wait-for-device", "shell", 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'], timeout=300)
     sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
-    set_time(sh("date +'%Y-%m-%d %H:%M:%S'").strip())
-    check("будильники на месте без открытия «Доски»", until(lambda: alarms() == was and was, 90, 2), (was, alarms()))
+    check("«Доска» проснулась сама и поставила будильники", until(alarms, 120, 3), log("KitBg|BOOT_COMPLETED")[-10:])
+    # Часы эмулятора после перезагрузки — часы компьютера: возвращаем те, что были.
+    adb("root")
+    time.sleep(2)
+    adb("wait-for-device")
+    set_time(clock)
+    check("те же, что до перезагрузки", until(lambda: alarms() == was, 30, 2), (was, alarms()))
     check("окно «Доски» при этом не запускалось", not sh(f"pidof {APP}").strip(), sh(f"ps -A | grep {APP}"))
     home()
     check("виджеты на месте", until(lambda: seek("Отметить:"), 30, 2))

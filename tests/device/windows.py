@@ -26,7 +26,6 @@ from playwright.sync_api import sync_playwright
 APP_ID = "io.github.primusfixer.doska"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOTS = os.path.join(HERE, "shots")
-DATA = os.path.join(os.environ["APPDATA"], APP_ID)
 user32 = ctypes.windll.user32
 passed, failed = 0, []
 sys.stdout.reconfigure(encoding="utf-8")
@@ -65,6 +64,50 @@ def until(f, secs=15, every=0.3):
         if got or time.time() > end:
             return got
         time.sleep(every)
+
+
+# ---------- Обычный пользователь ----------
+
+
+class Startup(ctypes.Structure):
+    _fields_ = [("cb", wintypes.DWORD), ("reserved", wintypes.LPWSTR), ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR), ("numbers", wintypes.DWORD * 8), ("show", wintypes.WORD), ("size", wintypes.WORD), ("bytes", ctypes.c_void_p), ("std", wintypes.HANDLE * 3)]
+
+
+class Process(ctypes.Structure):
+    _fields_ = [("process", wintypes.HANDLE), ("thread", wintypes.HANDLE), ("pid", wintypes.DWORD), ("tid", wintypes.DWORD)]
+
+
+class Label(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("attributes", wintypes.DWORD)]
+
+
+def as_user(args, wait=None, **env):
+    """Запускает программу с правами обычного пользователя, а не администратора, как сервер GitHub: так её запускает человек.
+    С `wait` ждёт столько секунд и возвращает код выхода, без него — номер процесса."""
+    adv, ker = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def done(ok):
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    level, token, sid = wintypes.HANDLE(), wintypes.HANDLE(), ctypes.c_void_p()
+    done(adv.SaferCreateLevel(2, 0x20000, 1, ctypes.byref(level), None))
+    done(adv.SaferComputeTokenFromLevel(level, None, ctypes.byref(token), 0, None))
+    # Средний уровень доверия — как у всего, что запущено без «от имени администратора».
+    done(adv.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)))
+    label = Label(sid, 0x20)
+    done(adv.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label)))
+    block = "".join(f"{k}={v}\0" for k, v in sorted({**os.environ, **env}.items(), key=lambda x: x[0].upper())) + "\0"
+    start, made = Startup(), Process()
+    start.cb = ctypes.sizeof(start)
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    done(adv.CreateProcessAsUserW(token, None, line, None, None, False, 0x400, ctypes.create_unicode_buffer(block, len(block)), None, ctypes.byref(start), ctypes.byref(made)))
+    if wait is None:
+        return made.pid
+    ker.WaitForSingleObject(made.process, wait * 1000)
+    code = wintypes.DWORD()
+    ker.GetExitCodeProcess(made.process, ctypes.byref(code))
+    return code.value
 
 
 # ---------- Окна и клавиши ----------
@@ -155,7 +198,14 @@ def registry(path, name=""):
 
 
 def activate(clsid, args):
-    """Нажатие на уведомление — так, как его передаёт Windows."""
+    """Нажатие на уведомление — так, как его передаёт Windows: через COM, от обычного пользователя."""
+    code = as_user([sys.executable, os.path.abspath(__file__), "--нажать", clsid, args], wait=60)
+    if code:
+        print(f"  COM: код {code:#x}", flush=True)
+    return code == 0
+
+
+def press_toast(clsid, args):
     server = comtypes.CoCreateInstance(GUID(clsid), interface=Callback, clsctx=comtypes.CLSCTX_LOCAL_SERVER)
     server.Activate(APP_ID, args, None, 0)
 
@@ -165,11 +215,10 @@ def activate(clsid, args):
 
 class Doska:
     def __init__(self, exe):
-        self.exe, self.proc, self.pw = os.path.abspath(exe), None, sync_playwright().start()
+        self.exe, self.pw = os.path.abspath(exe), sync_playwright().start()
 
     def start(self, *args):
-        env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
-        self.proc = subprocess.Popen([self.exe, *args], env=env)
+        as_user([self.exe, *args], WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
         self.connect()
 
     def connect(self):
@@ -291,7 +340,7 @@ def main(exe):
 
     step("Без окна")
     app.main.locator(".titlebar button, .tb-btn").last.click()
-    check("закрытое окно прячется, «Доска» работает", until(lambda: not visible("Доска"), 5) and app.proc.poll() is None, window("Доска"))
+    check("закрытое окно прячется, «Доска» работает", until(lambda: not visible("Доска"), 5) and running(), window("Доска"))
     told = until(lambda: toasts().get("tray"), 6)
     check("один раз сказано, где она теперь", told and "работает в фоне" in words(told)[0], told)
     shot("05-в-трее")
@@ -317,23 +366,19 @@ def main(exe):
     id3 = app.write("Полить цветы")
     app.kill()
     check("не работает", not visible("Доска") and not running())
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9222"
-    try:
-        activate(clsid, f"done|{id3}|{datetime.date.today().isoformat()}")
-    except OSError as e:
-        print("  COM из этой сессии её не запускает:", e, "— запускаем сами, как это делает Windows")
-        subprocess.Popen([app.exe, "--hidden"])
-        until(running, 10)
-        time.sleep(3)
-        activate(clsid, f"done|{id3}|{datetime.date.today().isoformat()}")
-    check("Windows запустила её сама", until(running, 10))
-    time.sleep(4)
+    # Запуская программу сама, Windows берёт переменные из реестра пользователя: через них отладка WebView2 включится и там.
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", 0, winreg.REG_SZ, "--remote-debugging-port=9222")
+    user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 3000, None)
+    check("нажали «Сделано» — Windows запустила её сама", activate(clsid, f"done|{id3}|{datetime.date.today().isoformat()}") and until(running, 10))
+    time.sleep(5)
     check("без окна", not visible("Доска"), window("Доска"))
-    subprocess.run([app.exe])
+    as_user([app.exe], wait=20)
     check("второй запуск показывает окно", until(lambda: visible("Доска"), 8))
-    if until(lambda: app.connect() or True, 20):
-        check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
     shot("07-после")
+    app.kill()
+    app.start()
+    check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
     app.kill()
 
 
@@ -371,6 +416,9 @@ def click(label):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--нажать":
+        press_toast(*sys.argv[2:4])
+        sys.exit(0)
     try:
         main(sys.argv[1])
     finally:
