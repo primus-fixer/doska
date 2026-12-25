@@ -26,6 +26,7 @@ from playwright.sync_api import sync_playwright
 APP_ID = "io.github.primusfixer.doska"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOTS = os.path.join(HERE, "shots")
+LOG = os.path.join(os.environ["TEMP"], "doska.log")
 user32 = ctypes.windll.user32
 passed, failed = 0, []
 sys.stdout.reconfigure(encoding="utf-8")
@@ -100,7 +101,7 @@ def as_user(args, wait=None, **env):
     block = "".join(f"{k}={v}\0" for k, v in sorted({**os.environ, **env}.items(), key=lambda x: x[0].upper())) + "\0"
     start, made = Startup(), Process()
     start.cb = ctypes.sizeof(start)
-    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    line = ctypes.create_unicode_buffer(" ".join(args) if args[0] == "cmd" else subprocess.list2cmdline(args))
     done(adv.CreateProcessAsUserW(token, None, line, None, None, False, 0x400, ctypes.create_unicode_buffer(block, len(block)), None, ctypes.byref(start), ctypes.byref(made)))
     if wait is None:
         return made.pid
@@ -218,7 +219,8 @@ class Doska:
         self.exe, self.pw = os.path.abspath(exe), sync_playwright().start()
 
     def start(self, *args):
-        as_user([self.exe, *args], WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
+        # Через cmd: так ошибки «Доски» попадают в файл.
+        as_user(["cmd", "/s", "/c", f'""{self.exe}" {" ".join(args)} 2>> "{LOG}""'], WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
         self.connect()
 
     def connect(self):
@@ -424,5 +426,8 @@ if __name__ == "__main__":
     finally:
         shot("конец")
         subprocess.run(["taskkill", "/F", "/T", "/IM", "doska.exe"], capture_output=True)
+        if os.path.exists(LOG):
+            with open(LOG, encoding="utf-8", errors="replace") as log:
+                print("Журнал «Доски»:\n" + log.read()[-4000:])
         print(f"\n{passed} верно, {len(failed)} нет" + (": " + "; ".join(failed) if failed else ""))
     sys.exit(1 if failed else 0)

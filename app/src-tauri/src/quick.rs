@@ -25,7 +25,7 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
 
 /// Окно — заранее, скрытым; потом клавиши.
 pub fn start(app: &AppHandle) {
-    let made = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#quick".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#quick".into()))
         .title("Новое дело — Доска")
         .inner_size(SIZE.0, SIZE.1)
         .decorations(false)
@@ -34,9 +34,11 @@ pub fn start(app: &AppHandle) {
         .minimizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .visible(false)
-        .build();
-    match made {
+        .visible(false);
+    // Как у главного окна в tauri.conf.json: рядом с ним WebView2 не откроет окно с другими полосами прокрутки.
+    #[cfg(windows)]
+    let window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
+    match window.build() {
         Ok(w) => {
             let hide = w.clone();
             // Нажали мимо или Alt+F4 — окошко прячется, а недописанное остаётся в нём.
@@ -158,4 +160,15 @@ pub fn quick_fit(window: WebviewWindow, height: f64) {
 #[tauri::command]
 pub fn quick_hide(window: WebviewWindow) {
     let _ = window.hide();
+}
+
+#[cfg(test)]
+mod tests {
+    /// Настройки WebView2 у окон обязаны совпадать, иначе в Windows окошко быстрого ввода не откроется.
+    #[test]
+    fn both_windows_have_the_same_scroll_bars() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = &conf["app"]["windows"][0];
+        assert_eq!((main["scrollBarStyle"].as_str(), main["additionalBrowserArgs"].as_str()), (Some("fluentOverlay"), None));
+    }
 }
