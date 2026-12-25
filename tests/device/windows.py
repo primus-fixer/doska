@@ -185,14 +185,16 @@ def bigger(width, height):
     time.sleep(2)
 
 
-KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "n": 0x4E}
+KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57}
 
 
 def press(*names):
+    # С местом на клавиатуре: по нему «Доска» и узнаёт клавиши — в любой раскладке.
+    place = lambda n: user32.MapVirtualKeyW(KEYS[n], 0)  # noqa: E731
     for n in names:
-        user32.keybd_event(KEYS[n], 0, 0, 0)
+        user32.keybd_event(KEYS[n], place(n), 0, 0)
     for n in reversed(names):
-        user32.keybd_event(KEYS[n], 0, 2, 0)
+        user32.keybd_event(KEYS[n], place(n), 2, 0)
     time.sleep(0.4)
 
 
@@ -406,6 +408,11 @@ def main(setup):
     r, area = places()
     check("окно — посередине экрана", all(abs((r[i] + r[i + 2]) - (area[i] + area[i + 2])) <= 16 for i in (0, 1)), (r, area))
     shot("01-доска")
+    where = lambda: app.main.locator(".navitem.on").first.inner_text().strip()  # noqa: E731
+    press("w")
+    check("клавиши действуют сразу после запуска", until(lambda: where() == "Неделя", 4), where())
+    press("t")
+    until(lambda: where() == "Сегодня", 4)
     clsid = registry(rf"Software\Classes\AppUserModelId\{APP_ID}", "CustomActivator")
     check("имя в реестре — «Доска»", registry(rf"Software\Classes\AppUserModelId\{APP_ID}", "DisplayName") == "Доска")
     server = registry(rf"Software\Classes\CLSID\{clsid}\LocalServer32")
