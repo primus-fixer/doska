@@ -185,7 +185,7 @@ def bigger(width, height):
     time.sleep(2)
 
 
-KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57}
+KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57, "z": 0x5A, "/": 0xBF}
 
 
 def press(*names):
@@ -447,6 +447,30 @@ def main(setup):
     press("enter")
     check("главное окно перечитало страницу само", until(lambda: "каток" in app.main.locator(".leaf .rows").first.inner_text(), 5), app.main.locator(".leaf .rows").first.inner_text())
     until(lambda: not visible("Новое дело"), 5)
+
+    step("Поиск и наборы")
+    press("/")
+    check("«/» открывает поиск", until(lambda: where() == "Поиск", 4), where())
+    type_("cjpdjy")
+    line = app.main.locator(".fline .t").first
+    check("нашлось, хотя раскладка не та", until(lambda: line.inner_text() == "созвон", 6), app.main.locator(".searchbox").inner_text())
+    shot("02-поиск")
+    press("enter")
+    check("Enter открывает его страницу и подсвечивает строку", until(lambda: app.main.locator(".entry.flash .t").first.inner_text() == "созвон", 5), app.main.locator(".date").first.inner_text())
+    app.main.locator(".navitem", has_text="Когда-нибудь").click()
+    app.main.locator(".seg button", has_text="Наборы").click()
+    app.main.locator(".set .btn", has_text="Поставить").first.click()
+    app.main.locator(".sheet [aria-label='Следующий месяц']").click()
+    for n in (12, 14):
+        app.main.locator(".sheet .md:not(.other)").nth(n - 1).click()
+    until(lambda: app.main.locator(".setplan li").count() == 4, 5)
+    shot("02-набор")
+    app.main.locator(".sheet .btn.primary").click()
+    week = lambda: app.main.locator(".weekpage").inner_text()  # noqa: E731
+    check("набор поставлен, открыта его неделя", until(lambda: "Командировка" in week() and "Отчёт по командировке" in week(), 6))
+    press("ctrl", "z")
+    check("Ctrl+Z убирает его целиком", until(lambda: "омандировк" not in week(), 6), week())
+    press("t")
 
     step("Уведомления")
     app.call("reminder_test", secs=2)

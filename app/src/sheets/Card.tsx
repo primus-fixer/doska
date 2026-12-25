@@ -1,4 +1,4 @@
-// Карточка строки: всё о ней в одном окне. Подпункты и метки — в Details.tsx. Правки записываются сразу; все правки одного
+// Карточка строки: всё о ней в одном окне. Подпункты, метки и ссылки — в Details.tsx. Правки записываются сразу; все правки одного
 // открытия возвращает одно «Вернуть». У повтора сверху выбор: «Только это» или «Это и следующие».
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Done, type Line, type Patch, type SubEdit } from '../api';
@@ -11,7 +11,7 @@ import { KINDS } from '../page/Tray';
 import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
-import { Subs, Tags, edited, settle } from './Details';
+import { Links, Subs, Tags, edited, settle } from './Details';
 import { RemindPane } from './Remind';
 import { RepeatPane } from './Repeat';
 import { Sheet } from './Sheet';
@@ -327,6 +327,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           onBlur={flush}
         />
       </label>
+      <Links text={`${text}\n${note}`} />
       <Tags tags={line.tags} onPick={(tags) => put({ tags })} />
       <div className="sheet-actions sec-actions">
         <button type="button" className="btn primary" onClick={close}>

@@ -189,6 +189,22 @@ fn about(state: State<'_, AppState>) -> Res<About> {
     Ok(About { version: APP_VERSION, key_method: kit_secure::method(), device: st.device().to_string(), records: st.event_count().map_err(err)? })
 }
 
+/// Из текста дела открывается только то, что открывают браузер, звонилка и почта.
+fn safe_link(url: &str) -> bool {
+    ["https://", "http://", "mailto:", "tel:"].iter().any(|k| url.len() > k.len() && url.starts_with(k)) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+}
+
+/// Открывает ссылку, телефон или почту из дела — тем, чем их открывает система. На телефоне ответа ждут, поэтому не в главном
+/// потоке.
+#[tauri::command(async)]
+fn open_link(app: tauri::AppHandle, url: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if !safe_link(&url) {
+        return Err("Такую ссылку «Доска» не открывает".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("Не открылось: {e}"))
+}
+
 /// Кнопка уведомления: показать окно и страницу; `what` — `left`, если нужно ещё и недоделанное.
 #[cfg(desktop)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -366,6 +382,7 @@ pub fn run() {
             backup::backup_restore,
             backup::backup_discard,
             about,
+            open_link,
             day::now,
             day::pages,
             day::days,
@@ -419,6 +436,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_links_are_opened() {
+        for good in ["https://example.com/okna?a=1#b", "http://192.168.1.1", "mailto:info@i-mt.net", "tel:+79123456789"] {
+            assert!(safe_link(good), "{good}");
+        }
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "C:\\Windows\\System32\\calc.exe", "ms-settings:", "https://a b", "tel:", "https://a\"&calc"] {
+            assert!(!safe_link(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn key_is_created_once_and_never_replaced() {

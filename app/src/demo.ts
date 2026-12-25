@@ -142,6 +142,7 @@ export const demo: Api = {
   },
   onUpdateProgress: quiet,
   about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
+  openLink: async (url) => void window.open(url, '_blank', 'noopener'),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
   // Наборы и поиск (demoMore.ts).

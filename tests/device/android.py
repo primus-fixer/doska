@@ -237,6 +237,16 @@ class Page:
         return self.call("line", id=id_)
 
 
+def touch(page, css, has=""):
+    """Касание по настоящему месту на экране: страница занимает его целиком."""
+    code = f"(() => {{ const e = [...document.querySelectorAll({json.dumps(css)})].find(x => x.textContent.includes({json.dumps(has)})); if (!e) return null; e.scrollIntoView({{ block: 'nearest' }}); const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] }})()"
+    at = until(lambda: page.js(code), 8)
+    if at:
+        sh("input tap {:.0f} {:.0f}".format(*at))
+        time.sleep(0.8)
+    return at
+
+
 def launch(page):
     sh(f"am start -W -n {APP}/.MainActivity")
     # Спрятанное приложение Android замораживает, а проверка спрашивает его экран и тогда. Процесс «:day» — как у всех.
@@ -315,6 +325,7 @@ def main(apk):
     marks(page)
     reminders(page, parcel)
     share(page)
+    details(page)
     clocks(page)
     looks(page)
     pin(page)
@@ -365,7 +376,7 @@ def previews(page):
 def icon(page):
     step("Действия значка")
     known = sh(f"cmd shortcut get-shortcuts --user 0 {APP}")
-    check("«Новое дело» и «Неделя»", "Новое дело" in known and "Неделя" in known, known[:600])
+    check("«Новое дело», «Неделя» и «Наборы»", all(x in known for x in ("Новое дело", "Неделя", "Наборы")), known[:600])
     sh(f"am start -a {APP}.OPEN -d doska://open/week/ --es what week --es day '' -n {APP}/.MainActivity")
     check("«Неделя» открывает неделю", until(lambda: page.js("!!document.querySelector('.bottomnav button.on')?.textContent.includes('Неделя')"), 8))
     sh(f"am start -a {APP}.OPEN -d doska://open//2026-12-26 --es what '' --es day 2026-12-26 -n {APP}/.MainActivity")
@@ -442,13 +453,65 @@ def share(page):
     tap("Писать: рабочее", 6)
     time.sleep(2.5)
     shot("10-быстрый-ввод")
-    send("--es android.intent.extra.TEXT 'послезавтра в 15 созвон'")
+    send("--es android.intent.extra.TEXT 'послезавтра в 15 созвон #объект'")
     time.sleep(2.5)
     shot("11-понято")
-    check("понятое видно", find("15:00"), screen())
+    check("понятое видно", find("15:00") and find("#объект"), screen())
     tap("Записать", 6)
     day = add(page.today(), 2)
-    check("дело ушло на послезавтра", until(lambda: any(x["text"] == "созвон" and x["time"] == "15:00" for x in page.lines(day)), 10), page.lines(day))
+    check("дело ушло на послезавтра, метка — в поле", until(lambda: any((x["text"], x["time"], x["tags"]) == ("созвон", "15:00", ["объект"]) for x in page.lines(day)), 10), page.lines(day))
+    home()
+
+
+def details(page):
+    step("Подпункты, метки, поиск и наборы — пальцем и клавиатурой телефона")
+    launch(page)
+    touch(page, ".entry .extras")
+    # `input text` умеет только латиницу — заодно видно поиск в транслите.
+    touch(page, ".sheet .sub-new")
+    for word in ["Izmerit", "Zakazat"]:
+        sh(f"input text {word}")
+        sh("input keyevent KEYCODE_ENTER")
+    time.sleep(1)
+    touch(page, ".sheet .sub .mark")
+    touch(page, ".sheet .tag-new")
+    sh("input text dom")
+    shot("11-карточка")
+    # Пишут метку и сразу «Готово»: нажатие не теряется, а метка записывается.
+    touch(page, ".sheet .btn.primary")
+    line = until(lambda: next((x for x in page.lines() if x["subs"]), None), 8) or {}
+    check("подпункты и отметка записаны", [(s["text"], s["done"]) for s in line.get("subs", [])] == [("Izmerit", True), ("Zakazat", False)], line)
+    check("метка тоже, и карточка закрылась", line.get("tags") == ["dom"] and page.js("!document.querySelector('.sheet')"), line)
+    check("на странице — 1/2", until(lambda: page.js("[...document.querySelectorAll('.entry .extras .num')].map(e => e.textContent).join()") == "1/2", 6))
+    shot("11-доска")
+    touch(page, "[aria-label='Поиск']")
+    sh("input text sozvon")
+    found = "[...document.querySelectorAll('.fline .t')].map(e => e.textContent)"
+    check("поиск: «sozvon» находит «созвон»", until(lambda: "созвон" in page.js(found), 10), page.js(found))
+    time.sleep(1)
+    shot("11-поиск")
+    day = page.js("[...document.querySelectorAll('.fline')].find(e => e.textContent.startsWith('созвон')).querySelector('.when').textContent")
+    touch(page, ".fline", "созвон")
+    check("нажали — его страница, строка подсвечена", until(lambda: page.js("document.querySelector('.entry.flash .t')?.textContent") == "созвон", 5), (day, page.js("document.querySelector('.date')?.textContent")))
+    sh("input keyevent KEYCODE_BACK")
+    check("«Назад» возвращает на сегодня", until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == str(int(page.today()[-2:])), 5) and APP in front(), front())
+    sh(f"am start -a {APP}.OPEN -d doska://open/sets/ --es what sets --es day '' -n {APP}/.MainActivity")
+    check("действие значка открывает «Наборы»", until(lambda: page.js("document.querySelector('.set .sec')?.textContent") == "Командировка", 8), page.js("document.querySelector('h1')?.textContent"))
+    shot("11-наборы")
+    touch(page, ".set .btn")
+    touch(page, "[aria-label='Следующий месяц']")
+    for n in (12, 14):
+        touch(page, f".sheet .md:not(.other)[aria-label^='{n}']")
+    time.sleep(1)
+    shot("11-поставить")
+    check("видно, что куда встанет", page.js("document.querySelectorAll('.setplan li').length") == 4, page.js("document.querySelector('.sheet')?.textContent"))
+    touch(page, ".sheet .btn.primary")
+    check("командировка — на своих днях", until(lambda: [x["text"] for x in page.lines("2027-01-13")] == ["Командировка"], 8), page.lines("2027-01-13"))
+    check("и открыта её неделя", until(lambda: "Командировка" in (page.js("document.querySelector('.weekpage')?.textContent") or ""), 5))
+    shot("11-неделя")
+    touch(page, ".toast-btn", "Вернуть")
+    check("«Вернуть» убирает всё разом", until(lambda: not page.lines("2027-01-13") and not page.lines("2027-01-15"), 8), page.lines("2027-01-13"))
+    page.js("[...document.querySelectorAll('.bottomnav button')][0].click()")
     home()
 
 

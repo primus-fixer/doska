@@ -1,7 +1,9 @@
-// Подпункты и метки в карточке. Подпункт пишут, как строку: Enter — следующий; вставили список — каждая строчка отдельно.
+// Подпункты, метки и ссылки в карточке. Подпункт пишут, как строку: Enter — следующий; вставили список — каждая строчка отдельно.
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent } from 'react';
-import type { Line, Point, SubEdit, Tag } from '../api';
+import { api, message, type Line, type Point, type SubEdit, type Tag } from '../api';
 import * as book from '../book';
+import { useDeskContext } from '../desk';
+import { linksOf } from '../links';
 import { MarkButton, keepFocus } from '../page/Line';
 import { Icon } from '../ui';
 
@@ -76,6 +78,7 @@ function SubRow({ line, sub, onEdit }: SubsProps & { line: Line; sub: Point }) {
     const words = text.trim();
     if (words !== sub.text) onEdit(sub.id, words ? { text: words } : 'gone');
   };
+  const next = () => field.current?.closest('.subs')?.querySelector<HTMLElement>('.sub-new')?.focus();
   return (
     <div className={`sub ${line.ink}${sub.done ? ' is-done' : ''}`}>
       <MarkButton line={{ ...line, kind: 'task', moved: null, text: sub.text, state: sub.done ? 'done' : null }} onToggle={() => onEdit(sub.id, { done: !sub.done })} />
@@ -85,12 +88,18 @@ function SubRow({ line, sub, onEdit }: SubsProps & { line: Line; sub: Point }) {
         className="hand"
         aria-label="Текст подпункта"
         value={text}
-        onChange={(e) => setText(e.target.value.replace(/\n/g, ' '))}
+        enterKeyHint="next"
+        onChange={(e) => {
+          const words = e.target.value;
+          setText(words.replace(/\s*\n\s*/g, ' ').trimStart());
+          // На телефоне Enter приходит не клавишей, а переводом строки.
+          if (words.includes('\n') && (e.nativeEvent as InputEvent).inputType !== 'insertFromPaste') next();
+        }}
         onBlur={() => afterPress(save)}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
-          e.currentTarget.closest('.subs')?.querySelector<HTMLElement>('.sub-new')?.focus();
+          next();
         }}
       />
       <button type="button" className="icon-btn" aria-label={`Убрать: ${sub.text}`} onClick={() => onEdit(sub.id, 'gone')}>
@@ -116,6 +125,7 @@ function NewSub({ onAdd }: { onAdd: (texts: string[]) => void }) {
   return (
     <input
       className="input sub-new"
+      enterKeyHint="next"
       placeholder="Добавить подпункт"
       aria-label="Новый подпункт"
       autoComplete="off"
@@ -160,6 +170,7 @@ export function Tags({ tags, onPick }: { tags: string[]; onPick: (tags: string[]
         {free.slice(0, FEW).map((t) => chip(t.name, false))}
         <input
           className="input tag-new"
+          enterKeyHint="done"
           placeholder="Новая метка"
           aria-label="Новая метка"
           autoComplete="off"
@@ -174,6 +185,25 @@ export function Tags({ tags, onPick }: { tags: string[]; onPick: (tags: string[]
           }}
         />
       </div>
+    </div>
+  );
+}
+
+const LINK = { link: 'external', phone: 'phone', mail: 'mail' };
+
+/** Ссылка, телефон и почта из текста и заметки — кнопками. */
+export function Links({ text }: { text: string }) {
+  const desk = useDeskContext();
+  const links = linksOf(text);
+  if (!links.length) return null;
+  return (
+    <div className="chips" role="group" aria-label="Открыть">
+      {links.map((l) => (
+        <button key={l.url} type="button" className="chip linkchip" title={l.url} onClick={() => void api.openLink(l.url).catch((e) => desk.say(message(e)))}>
+          <Icon name={LINK[l.kind]} size={16} />
+          <span>{l.label}</span>
+        </button>
+      ))}
     </div>
   );
 }

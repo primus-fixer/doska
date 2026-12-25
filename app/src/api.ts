@@ -153,6 +153,8 @@ const real = {
   // Обновления из выпусков на GitHub — плагин kit-update.
   ...updateCommands(),
   about: () => call<About>('about'),
+  /** Открывает ссылку, телефон или почту тем, чем их открывает система. */
+  openLink: (url: string) => call<void>('open_link', { url }),
   /** Который сейчас день; zone — пояс, который видит экран. */
   now: (zone: string | null) => call<Now>('now', { zone }),
   pages: (days: (Day | null)[]) => call<Page[]>('pages', { days }),

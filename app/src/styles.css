@@ -1347,7 +1347,7 @@
 }
 
 .mday.other {
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
 .mday.today > .num {
@@ -1938,7 +1938,7 @@
 }
 
 .sub.is-done textarea {
-  color: color-mix(in srgb, var(--ink-of) 66%, var(--bg));
+  color: color-mix(in srgb, var(--ink-of) 72%, var(--bg));
   text-decoration: line-through;
 }
 
@@ -1953,6 +1953,24 @@
 .tag-new.input {
   width: 9.6em;
   min-height: 42px;
+}
+
+.linkchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.linkchip svg {
+  flex: none;
+  color: var(--ink2);
+}
+
+.linkchip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Набор: что куда встанет и сами его дела. */
@@ -1976,8 +1994,8 @@
   overflow-wrap: anywhere;
 }
 
-.setplan .off > span {
-  opacity: 0.55;
+.setplan .off .hand {
+  opacity: 0.72;
   text-decoration: line-through;
 }
 
@@ -2185,12 +2203,12 @@
   color: var(--warn);
 }
 
-.look-plain .md.off {
+.look-plain .md.off:not(.on) {
   color: var(--work);
 }
 
 .md.other {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 
 .md.today .num {
