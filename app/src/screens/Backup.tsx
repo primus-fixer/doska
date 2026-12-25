@@ -29,13 +29,13 @@ function Heavy({ toast }: { toast: (text: string) => void }) {
   const bytes = st?.last?.bytes ?? 0;
   if (!st || st.every !== 'day' || bytes < HEAVY) return null;
   return (
-    <div className="strip heavy">
-      <span>
-        Копия занимает {bytesText(bytes)}, а их хранится {st.keep}. Раз в неделю хватит места надолго.
-      </span>
+    <div className="heavy">
+      <p className="small">
+        Копия занимает {bytesText(bytes)}, а их хранится {st.keep}. Делайте их раз в неделю — хватит места надолго.
+      </p>
       <button
         type="button"
-        className="btn small"
+        className="btn small line"
         onClick={() =>
           api.backupEvery('week').then(
             (next) => {
