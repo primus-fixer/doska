@@ -2566,12 +2566,13 @@
   padding-right: 48px;
 }
 
+/* На компьютере справа ещё «⋯»: снимок стоит левее и под кнопку не заходит. */
 .app.wide .thumb {
-  right: 11px;
+  right: 20px;
 }
 
 .app.wide .tail:has(.thumb) {
-  padding-right: 62px;
+  padding-right: 71px;
 }
 
 .tail:has(.dayto) .thumb {

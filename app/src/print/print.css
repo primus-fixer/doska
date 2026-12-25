@@ -3,6 +3,7 @@
 .pp {
   position: relative;
   box-sizing: border-box;
+  height: var(--tall);
   overflow: hidden;
   background: #fff;
   color: var(--pp-ink);
@@ -893,6 +894,8 @@
   body {
     height: auto !important;
     margin: 0 !important;
+    /* Своя полоса окна отодвигает страницу вниз, а на листе её нет: иначе за каждым листом выходил бы пустой. */
+    padding: 0 !important;
     overflow: visible !important;
     background: #fff !important;
   }
@@ -911,6 +914,8 @@
   }
 
   .pp {
+    /* Без полей листа сверху и снизу (Print.tsx) и волоска в запас: лист не должен перетечь на второй. */
+    height: calc(var(--tall) - 0.5mm);
     break-after: page;
     break-inside: avoid;
   }

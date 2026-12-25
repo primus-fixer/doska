@@ -163,7 +163,9 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
       {ready &&
         createPortal(
           <div className="paper-root" aria-hidden="true">
-            <style>{`@page { size: ${p.size} ${wide ? 'landscape' : 'portrait'}; margin: 0 }`}</style>
+            {/* Лист меньше бумаги в принтере — браузер дописал бы по краям дату, «Доска» и адрес. Свои пустые поля их отменяют,
+                но только если они не совсем нулевые (print.css, `--tall`). */}
+            <style>{`@page { size: ${p.size} ${wide ? 'landscape' : 'portrait'}; margin: 0.2mm 0; @top-left { content: '' } @bottom-left { content: '' } }`}</style>
             {paper}
           </div>,
           document.body,

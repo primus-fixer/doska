@@ -36,7 +36,7 @@ const DAY: Record<Size, Metrics & { step: number; gut: number; mark: number; hou
 /** Шаг строки «Недели» — от крупного к мелкому: берётся первый, при котором всё помещается. */
 const WEEK: Record<Size, Metrics & { steps: number[]; date: number; habit: number }> = {
   A4: { pad: [9, 9, 8, 15], head: 12, steps: [7, 6.5, 6, 5.5, 5, 4.6], date: 17, habit: 5.8 },
-  A5: { pad: [7, 7, 6, 12], head: 9.5, steps: [6, 5.5, 5, 4.6, 4.2], date: 13, habit: 4.8 },
+  A5: { pad: [7, 7, 6, 12], head: 9.5, steps: [6, 5.5, 5, 4.6, 4.2], date: 14.6, habit: 4.8 },
 };
 
 /** Чёрно-белый лист. Цвет обычный принтер печатает серыми точками: буквы рыхлые и бледные. Поэтому всё чёрное, а линейки
@@ -76,7 +76,7 @@ const classOf = (show: Show, both = false) => `pp${show.plain ? ' plain' : ''}${
 function PageBox({ size, wide, pad, step, show, both, children }: { size: Size; wide: boolean; pad: Metrics['pad']; step: number; show: Show; both: boolean; children: ReactNode }) {
   const [a, b] = SHEET[size];
   return (
-    <div className={classOf(show, both)} style={{ ...inkOf(step, show), width: mm(wide ? b : a), height: mm(wide ? a : b), padding: pad.map(mm).join(' ') }}>
+    <div className={classOf(show, both)} style={{ ...inkOf(step, show), width: mm(wide ? b : a), '--tall': mm(wide ? a : b), padding: pad.map(mm).join(' ') } as CSSProperties}>
       {children}
     </div>
   );
