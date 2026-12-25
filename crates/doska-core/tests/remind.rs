@@ -5,7 +5,8 @@ mod common;
 use common::*;
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, NewLine, Patch};
-use doska_core::records::Kind;
+use doska_core::habits::{Amount, NewHabit};
+use doska_core::records::{Goal, Kind, Often};
 use doska_core::remind::{act, set_common, test, tick, Act, Notice, Prefs, Tick, Why};
 use doska_core::repeat::Rule;
 use doska_core::Store;
@@ -341,4 +342,90 @@ fn it_can_be_turned_off_and_tried() {
     test(&st, &clock("16:00"), 10).unwrap();
     assert_eq!(ask(&st, "16:00").wake, [clock("16:00").now.as_second() + 10]);
     assert_eq!((said(&ask(&st, "16:00:10")).len(), ask(&st, "16:00:20").show.len()), (1, 0));
+}
+
+fn habit(st: &mut Store, c: &Clock, n: u32, text: &str, often: Often, at: Option<&str>, goal: Option<(u32, u32, &str)>) {
+    let goal = goal.map(|(n, step, unit)| Goal { n, step, unit: unit.into() });
+    Desk::new(st, c).habit_save(&id(n), NewHabit { text: text.into(), ink: Default::default(), often, remind: at.map(hm), goal }).unwrap();
+}
+
+fn mark(st: &mut Store, c: &Clock, n: u32, day: &str, amount: i64) {
+    Desk::new(st, c).habit_mark(&id(n), d(day), Amount::Exact { n: amount }).unwrap();
+}
+
+/// О привычке напоминают в её время, а отмеченная к этому часу молчит.
+#[test]
+fn a_habit_rings_until_it_is_done() {
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), clock("12:00"));
+    habit(&mut st, &c, 1, "Зарядка", Often::default(), Some("20:00"), None);
+    habit(&mut st, &c, 2, "Вода", Often::default(), Some("20:30"), Some((8, 1, "стаканов")));
+    habit(&mut st, &c, 3, "Бег", Often::Times { times: 3 }, Some("19:00"), None);
+    habit(&mut st, &c, 4, "Английский", Often::Days { days: vec![1, 3, 5] }, Some("18:00"), None);
+    habit(&mut st, &c, 5, "Без напоминания", Often::default(), None, None);
+    for day in ["2026-12-21", "2026-12-22", "2026-12-23"] {
+        mark(&mut st, &c, 1, day, 1);
+    }
+    mark(&mut st, &c, 2, DAY, 3);
+    // Сегодня четверг: английский — только завтра.
+    assert_eq!(wakes(&ask(&st, "12:00")), ["19:00", "20:00", "20:30", "25 18:00", "25 19:00", "25 20:00", "25 20:30"]);
+    let t = ask(&st, "19:00");
+    assert_eq!((said(&t), labels(&t.show[0])), (vec!["Бег | На этой неделе 0 из 3".to_string()], vec!["Сделано", "Через час"]));
+    let t = ask(&st, "20:00");
+    assert_eq!((said(&t), t.show[0].tag.as_str()), (vec!["Зарядка | 3 дня подряд".to_string()], format!("habit:{}", id(1)).as_str()));
+    // Кнопка: сделано, вернуть, через час.
+    let tag = format!("habit:{}", id(1));
+    let n = act(&mut st, &clock("20:01"), &Act::Done { id: tag.clone() }).unwrap().unwrap();
+    assert_eq!((n.title.as_str(), n.text.as_str(), labels(&n)), ("Сделано", "Зарядка", vec!["Вернуть"]));
+    assert_eq!(ask(&st, "20:01").show, []);
+    let back = act(&mut st, &clock("20:02"), &Act::Undo).unwrap().unwrap();
+    assert_eq!((back.title.as_str(), back.quiet), ("Зарядка", true));
+    assert_eq!(act(&mut st, &clock("20:02"), &Act::Hour { id: tag.clone() }).unwrap().unwrap().title, "Напомню в 21:02");
+    // С количеством: «+1» прибавляет, «Всё» — до цели.
+    let t = ask(&st, "20:30");
+    assert_eq!((said(&t), labels(&t.show[0])), (vec!["Вода | 3 из 8 стаканов".to_string()], vec!["+1", "Всё", "Через час"]));
+    let water = format!("habit:{}", id(2));
+    assert_eq!(act(&mut st, &clock("20:31"), &Act::More { id: water.clone() }).unwrap().unwrap().title, "4 из 8 стаканов");
+    assert_eq!(act(&mut st, &clock("20:31"), &Act::Done { id: water }).unwrap().unwrap().title, "8 из 8 стаканов");
+    let t = ask(&st, "21:02");
+    assert_eq!(said(&t), ["Зарядка | 3 дня подряд"]);
+    // Отметили в самой «Доске» — уведомление убирается.
+    mark(&mut st, &c, 1, DAY, 1);
+    assert_eq!(ask(&st, "21:03").drop, [tag]);
+    // Бег на этой неделе уже набран — до понедельника молчит.
+    for day in ["2026-12-21", "2026-12-22", "2026-12-23"] {
+        mark(&mut st, &c, 3, day, 1);
+    }
+    assert!(!wakes(&ask(&st, "21:04")).contains(&"25 19:00".to_string()));
+    // Телефон был выключен: вчерашнюю привычку не догоняют.
+    let next = |at: &str| Clock::at(&format!("2026-12-25T{at}[Europe/Moscow]"), 0);
+    tick(&st, &next("12:00"), Why::Time, false).unwrap();
+    let late = Clock::at("2026-12-26T00:30[Europe/Moscow]", 0);
+    assert_eq!(said(&tick(&st, &late, Why::Clock, false).unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn the_evening_remembers_habits() {
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), clock("12:00"));
+    Prefs { evening: Some(hm("21:00")), ..Prefs::default() }.keep(&st).unwrap();
+    let evening = |st: &Store, hidden: bool| {
+        tick(st, &clock("20:00"), Why::Edit, hidden).unwrap();
+        let t = tick(st, &clock("21:00"), Why::Time, hidden).unwrap();
+        said(&t)
+    };
+    habit(&mut st, &c, 1, "Зарядка", Often::default(), None, None);
+    habit(&mut st, &c, 2, "Вода", Often::default(), None, Some((8, 1, "стаканов")));
+    habit(&mut st, &c, 3, "Читать", Often::default(), None, Some((20, 5, "страниц")));
+    mark(&mut st, &c, 1, DAY, 1);
+    mark(&mut st, &c, 2, DAY, 3);
+    // Дел нет, а привычки ещё ждут.
+    assert_eq!(evening(&st, false), ["Не отмечено 2 привычки | Вода — 3 из 8 стаканов / Читать"]);
+    add(&mut st, &c, line(1, DAY, "Сдать отчёт"));
+    assert_eq!(evening(&st, false), ["Осталось 1 дело из 1 | Сдать отчёт / Привычки: Вода — 3 из 8 стаканов, Читать"]);
+    // С PIN-кодом — только числа.
+    assert_eq!(evening(&st, true), ["Осталось 1 дело из 1 | Не отмечено 2 привычки"]);
+    mark(&mut st, &c, 2, DAY, 8);
+    mark(&mut st, &c, 3, DAY, 25);
+    assert_eq!(evening(&st, false), ["Осталось 1 дело из 1 | Сдать отчёт"]);
 }

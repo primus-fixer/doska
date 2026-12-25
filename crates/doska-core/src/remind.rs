@@ -2,7 +2,8 @@
 //! окна, и на компьютере, где «Доска» работает в трее.
 //!
 //! О строке со временем напоминают в срок или заранее, о деле без времени — в [`MORNING`]. Своего выбора у строки нет —
-//! действует общая настройка ([`BEFORE`]). Сделанное, вычеркнутое и ушедшее на другой день молчит.
+//! действует общая настройка ([`BEFORE`]). Сделанное, вычеркнутое и ушедшее на другой день молчит. О привычке напоминают в её
+//! время, если к этому часу она ещё не отмечена.
 //!
 //! Расписания среди записей нет: оно каждый раз считается заново, поэтому правка с другого устройства, повтор, изменённый у
 //! всей серии, и переезд в другой пояс учитываются сами. На устройстве остаётся только список того, что впереди ([`PLAN`]):
@@ -12,6 +13,7 @@
 use crate::book::{Book, Line};
 use crate::clock::{add_days, days_between, Clock, Hm};
 use crate::edit::{leads, Change, Desk, Spot};
+use crate::habits::{Amount, View};
 use crate::records::*;
 use crate::words::{self, clock as hours, plural};
 use crate::{text, Res};
@@ -94,7 +96,8 @@ pub struct Button {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Notice {
-    /// По метке уведомление заменяют и убирают: номер строки, `morning`, `evening`, `missed`, `said`, `test`.
+    /// По метке уведомление заменяют и убирают: номер строки, `habit:` и номер привычки, `morning`, `evening`, `missed`,
+    /// `said`, `test`.
     pub tag: String,
     pub title: String,
     pub text: String,
@@ -133,6 +136,10 @@ struct Shown {
 #[serde(tag = "act", rename_all = "snake_case")]
 pub enum Act {
     Done { id: String },
+    /// Привычка с количеством: ещё один шаг — «+1».
+    More { id: String },
+    /// Клетка привычки в виджете: отметить, снять отметку или прибавить шаг.
+    Habit { id: String },
     /// Знак в виджете: отметить или снять отметку.
     Toggle { id: String },
     /// Напомнить через час.
@@ -165,6 +172,7 @@ struct Due {
 
 enum What {
     Line(Box<Line>),
+    Habit(Box<View>),
     Morning,
     Evening,
     Test,
@@ -191,6 +199,14 @@ pub fn common(st: &Store) -> Vec<u32> {
 /// Меняет общую настройку — у всех устройств; пусто — о делах со временем не напоминать.
 pub fn set_common(st: &mut Store, before: &[u32]) -> Res<()> {
     st.put(SETTING, BEFORE, &leads(before)).map_err(text)
+}
+
+/// Метка уведомления о привычке.
+const HABIT_TAG: &str = "habit:";
+
+/// Привычка, которая в этот день ещё ждёт.
+fn waiting(book: &Book, id: &str, day: Date) -> Res<Option<View>> {
+    Ok(book.habits_of(day)?.into_iter().find(|h| h.id == id && h.waits(day)))
 }
 
 /// Напоминания впереди и те, чьё время подошло сегодня.
@@ -225,8 +241,19 @@ fn all(book: &Book, prefs: &Prefs) -> Res<Vec<Due>> {
     }
     // Отложенные кнопкой.
     for (id, at) in local::<BTreeMap<String, i64>>(st, LATER).unwrap_or_default() {
-        if let Some(l) = book.line(&id)?.filter(waits) {
+        if let Some(habit) = id.strip_prefix(HABIT_TAG) {
+            out.extend(waiting(book, habit, today)?.map(|h| Due { key: format!("{id}#later"), at, what: What::Habit(Box::new(h)) }));
+        } else if let Some(l) = book.line(&id)?.filter(waits) {
             out.push(Due { key: format!("{id}#later"), at, what: What::Line(Box::new(l)) });
+        }
+    }
+    if book.habits_ring()? {
+        for day in [today, add_days(today, 1)] {
+            for h in book.habits_of(day)?.into_iter().filter(|h| h.waits(day)) {
+                if let Some(t) = h.remind {
+                    out.push(Due { key: format!("{HABIT_TAG}{}#{day}", h.id), at: c.unix(day, t), what: What::Habit(Box::new(h)) });
+                }
+            }
         }
     }
     for day in [today, add_days(today, 1)] {
@@ -264,6 +291,8 @@ pub fn tick(st: &Store, clock: &Clock, why: Why, hidden: bool) -> Res<Tick> {
             _ if !planned || why == Why::Open && late > LATE => {}
             What::Line(l) if late > LATE => missed.push((d.at, *l)),
             What::Line(l) => lines.push((d.at, *l)),
+            // Привычка — на каждый день: вчерашнюю и давно пропущенную не догоняют.
+            What::Habit(h) if late < STALE_SUMMARY => show.push(habit(clock, &h, d.at, hidden)),
             What::Morning if late < STALE_SUMMARY => show.extend(morning(&book, hidden, d.at)?),
             What::Evening if late < STALE_SUMMARY => show.extend(evening(&book, hidden, d.at)?),
             _ => {}
@@ -289,7 +318,11 @@ pub fn tick(st: &Store, clock: &Clock, why: Why, hidden: bool) -> Res<Tick> {
     let mut drop = Vec::new();
     shown.retain(|tag, s| {
         let same = |l: Option<Line>| l.is_some_and(|l| waits(&l) && s.line == Some((l.day, l.time)));
-        let keep = s.on == today && (s.line.is_none() || book.line(tag).is_ok_and(same));
+        let keep = s.on == today
+            && match tag.strip_prefix(HABIT_TAG) {
+                Some(id) => waiting(&book, id, today).is_ok_and(|h| h.is_some()),
+                None => s.line.is_none() || book.line(tag).is_ok_and(same),
+            };
         if !keep {
             drop.push(tag.clone());
         }
@@ -302,7 +335,10 @@ pub fn tick(st: &Store, clock: &Clock, why: Why, hidden: bool) -> Res<Tick> {
             let again = match tag.as_str() {
                 "morning" => morning(&book, hidden, s.notice.at)?,
                 "evening" => evening(&book, hidden, s.notice.at)?,
-                id => book.line(id)?.map(|l| line(clock, &l, s.notice.at, hidden)),
+                id => match id.strip_prefix(HABIT_TAG) {
+                    Some(id) => waiting(&book, id, today)?.map(|h| habit(clock, &h, s.notice.at, hidden)),
+                    None => book.line(id)?.map(|l| line(clock, &l, s.notice.at, hidden)),
+                },
             };
             match again {
                 Some(n) => s.notice = Notice { quiet: true, ..n },
@@ -393,6 +429,28 @@ fn line(clock: &Clock, l: &Line, at: i64, hidden: bool) -> Notice {
     Notice { tag: l.id.clone(), title, text, cover, at, day: l.day.unwrap_or(today), buttons, quiet: false }
 }
 
+/// Напоминание о привычке: сколько уже сделано и какую серию жалко прервать.
+fn habit(clock: &Clock, h: &View, at: i64, hidden: bool) -> Notice {
+    let today = clock.today();
+    let cover = h.remind.map_or("Напоминание".into(), |t| format!("Напоминание на {}", hours(t)));
+    let mut said: Vec<String> = Vec::new();
+    match (&h.often, h.amount_text(today)) {
+        (_, Some(n)) => said.push(n),
+        (Often::Times { times }, None) => said.push(format!("На этой неделе {} из {times}", h.done.len())),
+        _ => {}
+    }
+    said.extend(h.run_text());
+    if said.is_empty() {
+        said.push("Сегодня ещё не отмечено".into());
+    }
+    let buttons = match &h.goal {
+        Some(g) => vec![button("more", format!("+{}", g.step)), button("done", "Всё"), button("hour", "Через час")],
+        None => vec![button("done", "Сделано"), button("hour", "Через час")],
+    };
+    let (title, text) = if hidden { (cover.clone(), HIDDEN.into()) } else { (h.text.clone(), said.join(". ")) };
+    Notice { tag: format!("{HABIT_TAG}{}", h.id), title, text, cover, at, day: today, buttons, quiet: false }
+}
+
 /// Пропущенные напоминания — одним уведомлением.
 fn skipped(clock: &Clock, list: &[(i64, Line)], hidden: bool) -> Notice {
     let n = list.len() as u32;
@@ -446,18 +504,32 @@ fn morning(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     Ok(Some(Notice { tag: "morning".into(), cover: title.clone(), title, text: said.join(". "), at, day: today, buttons, quiet: false }))
 }
 
-/// Вечером: сколько сделано и что осталось.
+/// Вечером: сколько сделано и что осталось — и какие привычки ещё не отмечены.
 fn evening(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     let today = book.clock.today();
     let page = book.page(Some(today))?;
     let (done, all) = page.done();
     let left: Vec<&Line> = page.lines().filter(|l| l.kind == Kind::Task && l.moved.is_none() && waits(l)).collect();
-    if all == 0 {
+    let habits = book.habits_of(today)?;
+    let missing: Vec<&View> = habits.iter().filter(|h| h.waits(today)).collect();
+    if all == 0 && missing.is_empty() {
         return Ok(None);
     }
-    let n = left.len() as u32;
-    let title = if n == 0 { format!("Сделано всё: {done} из {all}") } else { format!("Осталось {n} {} из {all}", plural(n, "дело", "дела", "дел")) };
-    let text = if hidden { String::new() } else { left.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n") };
+    let (n, m) = (left.len() as u32, missing.len() as u32);
+    let title = match (all, n) {
+        (0, _) => format!("Не отмечено {m} {}", plural(m, "привычка", "привычки", "привычек")),
+        (_, 0) => format!("Сделано всё: {done} из {all}"),
+        _ => format!("Осталось {n} {} из {all}", plural(n, "дело", "дела", "дел")),
+    };
+    let mut said: Vec<String> = Vec::new();
+    if hidden {
+        said.extend((m > 0 && all > 0).then(|| format!("Не отмечено {m} {}", plural(m, "привычка", "привычки", "привычек"))));
+    } else {
+        said.extend(left.iter().map(|l| l.text.clone()));
+        let names: Vec<String> = missing.iter().map(|h| h.amount_text(today).filter(|_| h.begun(today)).map_or(h.text.clone(), |n| format!("{} — {n}", h.text))).collect();
+        said.extend((m > 0).then(|| if all > 0 { format!("Привычки: {}", names.join(", ")) } else { names.join("\n") }));
+    }
+    let text = said.join("\n");
     let buttons = if n > 0 { vec![button("tomorrow_all", "Всё на завтра")] } else { Vec::new() };
     Ok(Some(Notice { tag: "evening".into(), cover: title.clone(), title, text, at, day: today, buttons, quiet: false }))
 }
@@ -476,6 +548,34 @@ pub fn act(st: &mut Store, clock: &Clock, a: &Act) -> Res<Option<Notice>> {
             let done = Book::new(st, clock).line(id)?.is_some_and(|l| l.state.is_some());
             Desk::new(st, clock).mark(id, (!done).then_some(State::Done))?;
             return Ok(None);
+        }
+        Act::Habit { id } => {
+            let mut desk = Desk::new(st, clock);
+            desk.tap_habit(id, today)?;
+            desk.commit()?;
+            return Ok(None);
+        }
+        Act::Done { id } | Act::More { id } if id.starts_with(HABIT_TAG) => {
+            let habit = &id[HABIT_TAG.len()..];
+            // Уведомление могло дождаться полуночи: отмечается тот день, о котором оно.
+            let day = shown.get(id).map_or(today, |s| s.on).min(today);
+            let h = Book::new(st, clock).habits_of(day)?.into_iter().find(|h| h.id == habit).ok_or("Этой привычки уже нет")?;
+            let by = match a {
+                Act::More { .. } => Amount::By { by: h.goal.as_ref().map_or(1, |g| g.step as i64) },
+                _ => Amount::Exact { n: h.amount(day).1.max(h.amount(day).0) },
+            };
+            last.change = Desk::new(st, clock).habit_mark(habit, day, by)?;
+            let now = Book::new(st, clock).habits_of(day)?.into_iter().find(|h| h.id == habit);
+            (id.as_str(), now.and_then(|h| h.amount_text(day)).unwrap_or_else(|| "Сделано".into()))
+        }
+        Act::More { .. } => return Err("Прибавляют только привычке".into()),
+        Act::Hour { id } if id.starts_with(HABIT_TAG) => {
+            let at = (now + 3600) / 60 * 60;
+            let mut later: BTreeMap<String, i64> = local(st, LATER).unwrap_or_default();
+            later.insert(id.clone(), at);
+            set_local(st, LATER, &later)?;
+            last.later = Some(id.clone());
+            (id.as_str(), format!("Напомню в {}", hours(clock.moved(at).time())))
         }
         Act::Done { id } => {
             last.change = Desk::new(st, clock).mark(id, Some(State::Done))?;

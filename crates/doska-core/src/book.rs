@@ -6,6 +6,7 @@
 use crate::clock::{add_days, days_between, Clock, Hm};
 use crate::ink::{self, Seen};
 use crate::parse::{self, Ctx, Part, Read, What};
+use crate::photos::Shot;
 use crate::records::*;
 use crate::repeat::Rule;
 use crate::tags::{self, Tag};
@@ -68,6 +69,8 @@ pub struct Line {
     pub subs: Vec<Point>,
     /// К какому повтору относится строка.
     pub repeat: Option<Every>,
+    /// Фото, по порядку; у повтора — только этого дня.
+    pub photos: Vec<Shot>,
     #[serde(skip)]
     pub order: String,
 }
@@ -282,6 +285,12 @@ impl<'a> Book<'a> {
         };
         // Запись, которую эта версия не понимает, — как будто её нет.
         Ok(v.and_then(|v| serde_json::from_value(v).ok()))
+    }
+
+    /// Отметки привычки, которые ещё не записаны: на сколько они меняют какой день.
+    pub(crate) fn habit_steps<'b>(&'b self, id: &'b str) -> impl Iterator<Item = (Date, i64)> + 'b {
+        let mine = self.steps.iter().filter(move |s| s.kind == HABIT_DAY && s.id.strip_prefix(id).is_some_and(|r| r.starts_with('@')));
+        mine.filter_map(|s| crate::habits::step_of(&s.id, s.before.as_ref(), s.after.as_ref()))
     }
 
     fn rows<T: DeserializeOwned>(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Res<Vec<(String, T)>> {
@@ -575,13 +584,14 @@ impl<'a> Book<'a> {
         let Some(mut line) = self.outline(row)? else { return Ok(None) };
         line.note = self.whole::<Note>(NOTE, &line.id)?.map(|n| n.text).unwrap_or_default();
         line.remind = self.whole::<Remind>(REMIND, &line.id)?.map(|r| r.before);
+        line.photos = self.photos(&line.id)?;
         if line.kind == Kind::Task {
             line.subs = self.points(&line.id)?;
         }
         Ok(Some(line))
     }
 
-    /// То же без заметки, напоминаний и подпунктов: календарю они не нужны.
+    /// То же без заметки, напоминаний, подпунктов и фото: календарю они не нужны.
     fn outline(&self, row: Row) -> Res<Option<Line>> {
         let Row { id, place: p, repeat } = row;
         if self.get::<Gone>(GONE, &id)?.is_some() {
@@ -611,6 +621,7 @@ impl<'a> Book<'a> {
             tags: item.tags,
             subs: Vec::new(),
             repeat,
+            photos: Vec::new(),
             order: p.order,
             id,
         }))
@@ -739,7 +750,7 @@ impl<'a> Book<'a> {
                 continue;
             }
             let moved = Some(Moved { to: line.day });
-            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), remind: None, tags: Vec::new(), subs: Vec::new(), repeat: None, order: t.order, ..line });
+            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), remind: None, tags: Vec::new(), subs: Vec::new(), repeat: None, photos: Vec::new(), order: t.order, ..line });
         }
         Ok(out)
     }
@@ -877,6 +888,10 @@ impl<'a> Book<'a> {
             }
             // Один день повтора, «это и следующие» с какого-то дня — или обычная строка.
             let one = split_day(&id);
+            if let Some(h) = self.get::<Habit>(HABIT, &id)? {
+                out.push(Deleted { id, text: h.text, ink: h.ink, day: None, repeat: None, habit: true, at: at.timestamp().as_second() });
+                continue;
+            }
             let (item, day, repeat) = match one.or_else(|| split_since(&id)) {
                 None => (self.get(ITEM, &id)?, self.get::<Place>(PLACE, &id)?.and_then(|p| self.here(&p).0), None),
                 Some((series, day)) => match self.series(series)? {
@@ -885,7 +900,7 @@ impl<'a> Book<'a> {
                 },
             };
             let Some(item) = item else { continue };
-            out.push(Deleted { id, text: item.text, ink: item.ink, day, repeat, at: at.timestamp().as_second() });
+            out.push(Deleted { id, text: item.text, ink: item.ink, day, repeat, habit: false, at: at.timestamp().as_second() });
         }
         out.sort_by_key(|d| -d.at);
         Ok(out)
@@ -893,7 +908,7 @@ impl<'a> Book<'a> {
 }
 
 /// Сколько дней удалённое можно вернуть.
-const KEEP_DELETED: i64 = 30;
+pub(crate) const KEEP_DELETED: i64 = 30;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Deleted {
@@ -903,6 +918,8 @@ pub struct Deleted {
     pub day: Option<Date>,
     /// Удалили повтор, начиная с этого дня: его правило словами.
     pub repeat: Option<String>,
+    /// Это привычка.
+    pub habit: bool,
     /// Когда удалили: секунды Unix.
     pub at: i64,
 }

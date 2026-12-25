@@ -6,8 +6,10 @@ use doska_core::book::{Book, Colours};
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, NewLine, SubEdit};
 use doska_core::find::Index;
+use doska_core::habits::{Amount, NewHabit};
 use doska_core::mcp::{self, Reply};
-use doska_core::records::{Ink, Kind, State};
+use doska_core::photos::NewPhoto;
+use doska_core::records::{Goal, Ink, Kind, Often, State};
 use doska_core::repeat::Rule;
 use doska_core::{journal, Store};
 use serde_json::{json, Value};
@@ -250,6 +252,59 @@ fn what_claude_wrote_can_be_returned() {
     assert!(Desk::new(&mut st, &c).undo(&change).unwrap().is_empty(), "второй раз возвращать нечего");
 }
 
+/// Привычки: на страницах — что отмечено, отдельно — счёт и серии; отмечает только за прошедшие дни.
+#[test]
+fn claude_sees_and_marks_habits() {
+    let tmp = Tmp::new();
+    let (mut st, c) = (tmp.store("aaaa"), Clock::at(NOON, 0));
+    let save = |st: &mut Store, n: u32, text: &str, often: Often, goal: Option<Goal>| Desk::new(st, &c).habit_save(&id(n), NewHabit { text: text.into(), ink: Ink::Own, often, remind: None, goal }).unwrap();
+    save(&mut st, 1, "Зарядка", Often::default(), None);
+    save(&mut st, 2, "Вода", Often::default(), Some(Goal { n: 8, unit: "стаканов".into(), step: 1 }));
+    save(&mut st, 3, "Бег", Often::Days { days: vec![2, 5] }, None);
+    for (n, day, amount) in [(1, "2026-12-22", 1), (1, "2026-12-23", 1), (2, "2026-12-23", 8), (2, "2026-12-24", 3)] {
+        Desk::new(&mut st, &c).habit_mark(&id(n), d(day), Amount::Exact { n: amount }).unwrap();
+    }
+    let v = see(&st, &c, "day_pages", json!({"from": "2026-12-23", "to": "2026-12-25"})).value;
+    assert_eq!(
+        v["pages"][1]["habits"],
+        json!([{"id": id(1), "text": "Зарядка", "status": "open"}, {"id": id(2), "text": "Вода", "status": "open", "amount": "3 из 8 стаканов"}])
+    );
+    assert_eq!((&v["pages"][0]["habits"][1]["status"], v["pages"][2].get("habits")), (&json!("done"), None), "будущий день не отмечают");
+    // Месяц страниц — без привычек: для них свой инструмент.
+    assert!(see(&st, &c, "day_pages", json!({"from": "2026-12-01", "to": "2026-12-24"})).value["pages"][23].get("habits").is_none());
+    let r = see(&st, &c, "habits", json!({}));
+    assert_eq!(said(&r), "посмотрел привычки за 1–24 декабря");
+    let h = &r.value["habits"];
+    assert_eq!(h[0], json!({"id": id(1), "text": "Зарядка", "whose": "own", "when": "каждый день", "from": "2026-12-22", "wanted": 3, "done": 2, "done_days": ["2026-12-22", "2026-12-23"], "streak": "2 дня подряд", "best_streak": 2}));
+    assert_eq!((&h[1]["per_day"], &h[1]["partly"], &h[2]["when"]), (&json!("8 стаканов"), &json!({"2026-12-24": "3 из 8"}), &json!("вт, пт")));
+    assert!(mcp::read(&Book::new(&st, &c), &mut Index::default(), "habits", &json!({"from": "2026-01-01"})).unwrap_err().contains("не больше 92"));
+
+    let r = go(&mut st, &c, "mark_habit", json!({"id": id(1), "status": "done"}));
+    assert_eq!((said(&r).as_str(), &r.value["habit"]), ("отметил привычку «Зарядка» — 24 декабря", &json!({"id": id(1), "text": "Зарядка", "status": "done", "day": "2026-12-24", "streak": "3 дня подряд"})));
+    // Это действие, и оно возвращается.
+    Desk::new(&mut st, &c).undo(r.change.as_ref().unwrap()).unwrap();
+    let r = go(&mut st, &c, "mark_habit", json!({"id": id(2), "add": 2}));
+    assert_eq!((said(&r).as_str(), &r.value["habit"]["amount"]), ("записал привычку «Вода» — 5 из 8 стаканов, 24 декабря", &json!("5 из 8 стаканов")));
+    let r = go(&mut st, &c, "mark_habit", json!({"id": id(2), "amount": 5}));
+    assert!(said(&r).ends_with("так уже и было") && r.change.is_none());
+    assert_eq!(said(&go(&mut st, &c, "mark_habit", json!({"id": id(1), "day": "2026-12-23", "status": "open"}))), "снял отметку с привычки «Зарядка» — 23 декабря");
+    for (args, why) in [
+        (json!({"id": id(1), "day": "2026-12-25", "status": "done"}), "Будущий"),
+        (json!({"id": id(1), "amount": 3}), "нет количества"),
+        (json!({"id": id(2)}), "одно из трёх"),
+        (json!({"id": id(2), "amount": 1, "add": 1}), "одно из трёх"),
+        (json!({"id": id(9), "status": "done"}), "Такой привычки нет"),
+    ] {
+        let e = try_do(&mut st, &c, "mark_habit", args).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+    // Фото: только сколько их.
+    add(&mut st, &c, line(5, "2026-12-24", "Щит в подвале"));
+    Desk::new(&mut st, &c).photo_add(&id(5), &NewPhoto { id: "a1".into(), full: vec![0xFF, 0xD8, 0xFF, 1], small: vec![0xFF, 0xD8, 0xFF, 2], w: 4, h: 3 }).unwrap();
+    let v = see(&st, &c, "day_pages", json!({})).value;
+    assert_eq!(v["pages"][0]["lines"][0]["photos"], 1);
+}
+
 /// Весь путь: приложение Claude → посредник (stdio) → запущенная «Доска» на 127.0.0.1 → инструмент.
 #[test]
 fn claude_talks_to_doska_through_the_relay() {
@@ -280,7 +335,7 @@ fn claude_talks_to_doska_through_the_relay() {
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "doska");
     let list = lines[1]["result"]["tools"].as_array().unwrap();
     let writes: Vec<&str> = list.iter().filter(|t| t["annotations"]["readOnlyHint"] == false).map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!((list.len(), writes), (7, vec!["add_line", "add_subs", "move_lines", "mark_line"]));
+    assert_eq!((list.len(), writes), (9, vec!["add_line", "add_subs", "move_lines", "mark_line", "mark_habit"]));
     assert!(list.iter().all(|t| t["annotations"]["destructiveHint"] == false), "удалять нечем");
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("Забрать посылку"));
     let _ = std::fs::remove_dir_all(dir);

@@ -17,6 +17,10 @@
 //! | [`TOP`] | страница + `/` + 1–3 | какое дело здесь главное |
 //! | [`REPEAT`] | серия + `/` + день | правило повтора с этого дня: по каким дням, время, длительность, место |
 //! | [`SET`] | свой номер | набор: название, чьё, событие и дела со сдвигом от первого или последнего дня |
+//! | [`HABIT`] | свой номер | привычка: имя, чья, когда нужна, сколько за день, когда напомнить |
+//! | [`HABIT_PLACE`] | привычка | место в списке, с какого дня идёт и по какой |
+//! | [`HABIT_DAY`] | привычка + `@` + день + `/` + устройство | сколько сделано с этого устройства |
+//! | [`PHOTO`] | строка + `/` + свой номер | фото: номера двух вложений, размеры и место; у повтора — только у этого дня |
 //! | [`SETTING`] | название | общая настройка |
 //!
 //! **Повтор** — одна серия, а не много дел. У строки каждого дня свой постоянный номер — `серия@день`: отмеченная на двух
@@ -45,6 +49,10 @@ pub const GONE: &str = "gone";
 pub const TOP: &str = "top";
 pub const REPEAT: &str = "repeat";
 pub const SET: &str = "set";
+pub const HABIT: &str = "habit";
+pub const HABIT_PLACE: &str = "habit_place";
+pub const HABIT_DAY: &str = "habit_day";
+pub const PHOTO: &str = "photo";
 pub const SETTING: &str = "setting";
 
 /// Поля записи из более новой версии.
@@ -213,6 +221,98 @@ pub struct Repeat {
     pub rest: Rest,
 }
 
+/// Когда привычка нужна: в какие дни недели (1 — понедельник; все семь — каждый день) или сколько раз в неделю.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Often {
+    Days { days: Vec<u8> },
+    Times { times: u8 },
+}
+
+impl Default for Often {
+    fn default() -> Often {
+        Often::Days { days: (1..=7).collect() }
+    }
+}
+
+/// Сколько нужно за день: «8 стаканов». Одно нажатие прибавляет `step`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Goal {
+    pub n: u32,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default = "one")]
+    pub step: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// Прежняя цель: сколько было нужно по этот день; 1 — просто сделать.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Norm {
+    pub until: Date,
+    pub n: u32,
+}
+
+/// Привычка ([`crate::habits`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Habit {
+    pub text: String,
+    #[serde(default)]
+    pub ink: Ink,
+    #[serde(default)]
+    pub often: Often,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<Hm>,
+    /// Сколько за день; нет — просто сделана или нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<Goal>,
+    /// Прежние цели по порядку дней: прошлые дни считаются по ним.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<Norm>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// Место привычки в списке ([`crate::order`]) и сколько она идёт.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HabitPlace {
+    #[serde(default)]
+    pub order: String,
+    pub from: Date,
+    /// Последний день; нет — идёт дальше.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Date>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// Сколько сделано за день с одного устройства; складывается с остальными, поэтому бывает и меньше нуля.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HabitDay {
+    pub n: i64,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// Фото к строке: снимок целиком и маленький — для страницы. Сами они — вложения хранилища, здесь их номера.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Photo {
+    pub photo: String,
+    pub small: String,
+    /// Размеры снимка, точек, и сколько он весит, байт.
+    pub w: u32,
+    pub h: u32,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub order: String,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
 impl Repeat {
     /// Повтор с временем и местом обычной строки.
     pub fn of(rule: Rule, p: &Place) -> Repeat {
@@ -304,6 +404,15 @@ mod tests {
         assert_eq!(serde_json::to_value(Sub { off: true, ..Sub::default() }).unwrap(), json!({"off": true}));
         let tick = json!({"day": "2026-12-24", "at": "2026-12-24T12:40:05+03:00[Europe/Moscow]"});
         assert_eq!(serde_json::to_value(serde_json::from_value::<Tick>(tick.clone()).unwrap()).unwrap(), tick);
+        let habit = json!({"text": "Вода", "ink": "own", "often": {"days": [1, 2, 3]}, "remind": "21:00", "goal": {"n": 8, "unit": "стаканов", "step": 1}, "before": [{"until": "2026-12-20", "n": 6}]});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Habit>(habit.clone()).unwrap()).unwrap(), habit);
+        let habit: Habit = serde_json::from_value(json!({"text": "Бег", "often": {"times": 3}})).unwrap();
+        assert_eq!((habit.often, habit.goal, habit.before.len()), (Often::Times { times: 3 }, None, 0));
+        let place = json!({"order": "a1", "from": "2026-12-01", "until": "2026-12-24"});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<HabitPlace>(place.clone()).unwrap()).unwrap(), place);
+        assert_eq!(serde_json::to_value(HabitDay { n: -1, ..HabitDay::default() }).unwrap(), json!({"n": -1}));
+        let photo = json!({"photo": "aa", "small": "bb", "w": 1600, "h": 1200, "size": 300000, "order": "a0"});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Photo>(photo.clone()).unwrap()).unwrap(), photo);
         for of in ["7f3a".into(), day_id("7f3a", day), since_id("7f3a", day)] {
             assert_eq!(split_sub(&sub_id(&of, "b1")), Some((of.as_str(), "b1")));
         }

@@ -190,6 +190,15 @@ impl<'a> Desk<'a> {
         Book::over(self.st, self.clock, &self.steps)
     }
 
+    pub(crate) fn device(&self) -> &str {
+        self.st.device()
+    }
+
+    /// Сохраняет вложение; номер — его отпечаток. Пока на него не ссылается запись, оно живёт сутки.
+    pub(crate) fn put_blob(&mut self, mime: &str, data: &[u8]) -> Res<String> {
+        self.st.put_blob(mime, data).map_err(text)
+    }
+
     fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Res<Option<T>> {
         self.book().get(kind, id)
     }
@@ -204,12 +213,12 @@ impl<'a> Desk<'a> {
         Ok(())
     }
 
-    fn set<T: Serialize>(&mut self, kind: &str, id: &str, value: &T) -> Res<()> {
+    pub(crate) fn set<T: Serialize>(&mut self, kind: &str, id: &str, value: &T) -> Res<()> {
         let value = serde_json::to_value(value).map_err(text)?;
         self.put(kind, id, Some(value))
     }
 
-    fn unset(&mut self, kind: &str, id: &str) -> Res<()> {
+    pub(crate) fn unset(&mut self, kind: &str, id: &str) -> Res<()> {
         self.put(kind, id, None)
     }
 
@@ -280,7 +289,7 @@ impl<'a> Desk<'a> {
         self.book().item(id)?.ok_or_else(|| "Этой строки уже нет".to_string())
     }
 
-    fn place(&self, id: &str) -> Res<Place> {
+    pub(crate) fn place(&self, id: &str) -> Res<Place> {
         self.book().place(id)?.ok_or_else(|| "Этой строки уже нет".to_string())
     }
 
@@ -640,8 +649,8 @@ impl<'a> Desk<'a> {
             // Сделанное остаётся на своей странице, даже если повтор начинается позже.
             let line = day_id(id, if marked { day } else { first });
             self.carry(id, &line, &[MARK])?;
-            // Подпункты остались под номером серии — они теперь её, а отметки на них — этого дня.
-            self.carry_under(id, &line, &[TICK])?;
+            // Подпункты остались под номером серии — они теперь её, а отметки на них и фото — этого дня.
+            self.carry_under(id, &line, &[TICK, PHOTO])?;
             for (key, v) in self.book().range(TRACE, &format!("{id}/"), &format!("{id}0"))? {
                 let Ok(trace) = serde_json::from_value::<Trace>(v) else { continue };
                 self.unset(TRACE, &key)?;
@@ -675,7 +684,7 @@ impl<'a> Desk<'a> {
             }
         }
         self.carry(id, to, &[ITEM, NOTE, REMIND, MARK])?;
-        self.carry_under(id, to, &[SUB, TICK])?;
+        self.carry_under(id, to, &[SUB, TICK, PHOTO])?;
         self.unset(PLACE, id)?;
         for key in &tops {
             self.unset(TOP, key)?;
@@ -696,7 +705,7 @@ impl<'a> Desk<'a> {
         Ok(())
     }
 
-    /// То же с записями подпунктов: `from/…` → `to/…`.
+    /// То же с записями подпунктов и фото: `from/…` → `to/…`.
     fn carry_under(&mut self, from: &str, to: &str, kinds: &[&str]) -> Res<()> {
         for kind in kinds {
             for (key, v) in self.book().under(kind, from)? {
