@@ -344,10 +344,9 @@ class Doska:
         time.sleep(1)
 
 
-def soon(app, minutes=1):
-    t = app.call("now", zone=None)["time"]
-    at = datetime.datetime.strptime(t, "%H:%M") + datetime.timedelta(minutes=minutes)
-    return at.strftime("%H:%M")
+def soon():
+    """Ближайшая минута, до которой точно успеть записать дело: записанное задним числом не звонит."""
+    return (datetime.datetime.now() + datetime.timedelta(seconds=75)).strftime("%H:%M")
 
 
 def install(setup):
@@ -372,14 +371,14 @@ def mouse(app):
     # Окошко быстрого ввода открывается чуть позже главного.
     time.sleep(5)
     shot("00-ярлык")
-    at = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime("%H:%M")
+    at = soon()
     press("ctrl", "alt", "d")
     until(lambda: window("Новое дело")[2], 5)
     type_(f"в {at} Полить цветы")
     time.sleep(0.7)
     shot("00-ввод")
     press("enter")
-    check("напоминание пришло", until(lambda: any("Полить цветы" in t for t in toasts().values()), 80, 1), toasts())
+    check("напоминание пришло", until(lambda: any("Полить цветы" in t for t in toasts().values()), 90, 1), toasts())
     time.sleep(1)
     shot("00-напоминание")
     check("оно на экране, кнопка нажимается", click("Сделано"))
@@ -454,10 +453,10 @@ def main(setup):
     test = until(lambda: toasts().get("test"), 12)
     check("пробное напоминание пришло", test and "Напоминания работают" in words(test), toasts())
     shot("03-пробное")
-    at = soon(app)
+    at = soon()
     id_ = app.write(f"в {at} Забрать посылку")
     app.call("line_change", id=id_, patch={"note": "Пункт выдачи на углу"}, next=False, session=None)
-    rung = until(lambda: toasts().get(id_), 75, 1)
+    rung = until(lambda: toasts().get(id_), 90, 1)
     print("  ", datetime.datetime.now().strftime("%H:%M:%S"), "ждали", at)
     check("напоминание пришло в срок", rung and words(rung) == ["Забрать посылку", f"Сегодня в {at.lstrip('0')}. Пункт выдачи на углу"], rung)
     time.sleep(1)
@@ -490,9 +489,9 @@ def main(setup):
 
     step("PIN-код")
     app.call("pin_set", code="2580", current=None)
-    at = soon(app)
+    at = soon()
     id2 = app.write(f"в {at} Секретное дело")
-    rung = until(lambda: toasts().get(id2), 75, 1)
+    rung = until(lambda: toasts().get(id2), 90, 1)
     check("в уведомлении нет текста дела", rung and words(rung) == [f"Напоминание на {at.lstrip('0')}", "Текст скрыт PIN-кодом"], rung)
     shot("06-pin")
     app.call("pin_off", current="2580")

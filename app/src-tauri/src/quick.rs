@@ -47,6 +47,8 @@ fn open(app: &AppHandle) {
         .minimizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        // Иначе спрятанное окошко сразу забирает себе клавиатуру у главного.
+        .focused(false)
         .visible(false);
     // Как у главного окна в tauri.conf.json: рядом с ним WebView2 не откроет окно с другими полосами прокрутки.
     #[cfg(windows)]
