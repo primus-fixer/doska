@@ -41,6 +41,8 @@ export type Line = {
   note: string;
   tags: string[];
   repeat: Every | null;
+  /** За сколько минут напомнить; null — как в настройках, пустой список — не напоминать. */
+  remind: number[] | null;
 };
 
 /** К какому повтору относится строка: правило, оно же словами, и день, за который она, — её могли перенести. */
@@ -63,6 +65,8 @@ export type Now = {
   left: number;
   /** …и всё ли оно вчерашнее. */
   yesterday: boolean;
+  /** За сколько минут напоминать о деле со временем, если у него нет своего. */
+  before: number[];
 };
 /** Действие сделано. */
 export type Done = {
@@ -76,9 +80,9 @@ export type Done = {
   full: boolean;
 };
 
-export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean; repeat?: Rule | null };
+export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean; repeat?: Rule | null };
 /** Что поменять: поля, которых нет, остаются как есть; null — убрать. */
-export type Patch = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note'>> & { zone?: string | null };
+export type Patch = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind'>> & { zone?: string | null };
 /** Куда поставить: на то же место (на новой странице — в конец), в конец, перед строкой. */
 export type Spot = 'keep' | 'end' | { before: string };
 
@@ -92,7 +96,23 @@ export type Reading = { was: string | null; skip: string[]; pen: Ink; guess: boo
 /** Строку дописали. `next` — и у всех следующих повторов. */
 export type Written = { id: string; text: string; new: NewLine | null; next: boolean; how: Reading };
 
+/** Что показывать на этом устройстве: `morning` и `evening` — во сколько, null — не нужно; `open` — текст дел и при
+ * PIN-коде. */
+export type RemindPrefs = { on: boolean; morning: string | null; evening: string | null; open: boolean };
+/** Что разрешает телефон; `free` — не ограничивает «Доску» ради батареи, `pins` — умеет ставить виджеты сам. */
+export type Phone = { allowed: boolean; exact: boolean; free: boolean; maker: string; pins: boolean; widgets: string[] };
+/** Работа в фоне на компьютере; `keys` — сочетание быстрого ввода, `taken` — его держит другая программа. */
+export type Computer = { tray: boolean; autostart: boolean; keys: string | null; taken: boolean };
+/** `before` — за сколько минут напоминать о деле со временем: у всех устройств одинаково. */
+export type Reminders = RemindPrefs & { before: number[]; pin: boolean; phone: Phone | null; computer: Computer | null };
+export type RemindChange = { prefs?: RemindPrefs; before?: number[]; tray?: boolean; autostart?: boolean; keys?: string };
+
+/** Строка из окошка быстрого ввода. */
+export type Quick = { text: string; pen: Ink; skip: string[]; guess: boolean; typing: boolean };
+
 const call = async <T,>(cmd: string, args?: Record<string, unknown>) => (await import('@tauri-apps/api/core')).invoke<T>(cmd, args);
+
+const on = async (event: string, f: () => void) => (await import('@tauri-apps/api/event')).listen(event, () => f());
 
 const real = {
   // Вход по PIN-коду, отпечатку и Windows Hello — команды kit-tauri.
@@ -131,6 +151,26 @@ const real = {
   undo: (number: number | null) => call<boolean>('undo', { number }),
   deleted: () => call<Deleted[]>('deleted'),
   dayStart: (hour: number) => call<Done>('day_start', { hour }),
+
+  // Напоминания, виджеты и быстрый ввод (`src-tauri/src/ring.rs` и `quick.rs`).
+  reminders: () => call<Reminders>('reminders'),
+  remindersSet: (change: RemindChange) => call<Reminders>('reminders_set', { change }),
+  /** Пробное напоминание через `secs` секунд. */
+  reminderTest: (secs: number) => call<void>('reminder_test', { secs }),
+  /** Оформление — виджетам телефона (looks/outside.ts). */
+  outsideStyle: (style: string) => call<void>('outside_style', { style }),
+  /** Телефон: спросить разрешение на уведомления (`allow` — а если он больше не спрашивает, открыть настройки), открыть его
+   * настройки, поставить виджет. */
+  phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
+  /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' }>('opened'),
+  onOpened: (f: () => void) => on('opened', f),
+  /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
+  onChanged: (f: () => void) => on('changed', f),
+  quickRead: (quick: Quick) => call<Read>('quick_read', { quick }),
+  quickAdd: (quick: Quick) => call<{ said: string; day: Day | null }>('quick_add', { quick }),
+  quickFit: (height: number) => call<void>('quick_fit', { height }),
+  quickHide: () => call<void>('quick_hide'),
 };
 
 export type Api = typeof real;

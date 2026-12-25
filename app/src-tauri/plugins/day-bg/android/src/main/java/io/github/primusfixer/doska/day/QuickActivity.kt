@@ -49,7 +49,7 @@ import kotlin.math.min
 class QuickActivity : Activity() {
     private lateinit var style: Style
     private lateinit var tones: Tones
-    private lateinit var paint: Painter
+    private lateinit var painter: Painter
     private lateinit var field: EditText
     private lateinit var got: LinearLayout
     private lateinit var pens: LinearLayout
@@ -80,7 +80,7 @@ class QuickActivity : Activity() {
         style = known
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         tones = if (style.mode == "dark" || style.mode != "light" && night) style.dark else style.light
-        paint = Painter(this, style, tones)
+        painter = Painter(this, style, tones)
         build()
         take(intent)
     }
@@ -163,7 +163,7 @@ class QuickActivity : Activity() {
             got.addView(words("Сегодня. Можно с датой: «завтра в 15 созвон»", 13f, tones["ui-ink2"]))
             return
         }
-        if (read!!.text("text").isEmpty()) got.addView(words("А что сделать?", 13f, tones["ui-ink2"]).apply { setPadding(0, 0, paint.px(8f), 0) })
+        if (read!!.text("text").isEmpty()) got.addView(words("А что сделать?", 13f, tones["ui-ink2"]).apply { setPadding(0, 0, painter.px(8f), 0) })
         for (i in 0 until parts.length()) got.addView(chip(parts.getJSONObject(i), ink))
     }
 
@@ -173,10 +173,10 @@ class QuickActivity : Activity() {
         return words("${part.text("label")}  ×", 14f, tones["ui-$tone"]).apply {
             background = round(tones["ui-${tone}Bg"], 8f)
             gravity = Gravity.CENTER
-            setPadding(paint.px(10f), 0, paint.px(10f), 0)
-            minHeight = paint.px(34f)
+            setPadding(painter.px(10f), 0, painter.px(10f), 0)
+            minHeight = painter.px(34f)
             contentDescription = "${part.text("label")}${if (why.isEmpty()) "" else ", по слову «$why»"}: ${if (why.isEmpty()) "оставить текстом" else "не менять цвет"}"
-            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = paint.px(6f) }
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = painter.px(6f) }
             setOnClickListener {
                 val list = part.optJSONArray("words") ?: JSONArray()
                 for (i in 0 until list.length()) skip.add(list.getString(i))
@@ -186,11 +186,11 @@ class QuickActivity : Activity() {
     }
 
     private fun tool(ink: String, name: String, on: Boolean) = ImageView(this).apply {
-        setImageBitmap(paint.pen(ink, name, on, tones["ui-ink"], tones["ui-ink2"]))
+        setImageBitmap(painter.pen(ink, name, on, tones["ui-ink"], tones["ui-ink2"]))
         scaleType = ImageView.ScaleType.CENTER
         contentDescription = "Писать: $name"
         isSelected = on
-        layoutParams = LinearLayout.LayoutParams(paint.px(Painter.PEN), paint.px(48f)).apply { marginEnd = paint.px(4f) }
+        layoutParams = LinearLayout.LayoutParams(painter.px(Painter.PEN), painter.px(48f)).apply { marginEnd = painter.px(4f) }
         setOnClickListener {
             pen = ink
             fixed = true
@@ -246,7 +246,7 @@ class QuickActivity : Activity() {
     }
 
     private fun build() {
-        val dp = { x: Float -> paint.px(x) }
+        val dp = { x: Float -> painter.px(x) }
         val hand = style.hand
         val scale = resources.configuration.fontScale
         field = EditText(this).apply {

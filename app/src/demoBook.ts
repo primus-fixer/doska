@@ -16,6 +16,8 @@ const asked = typeof location === 'undefined' ? null : new URLSearchParams(locat
 const shift = asked ? new Date(asked).getTime() - Date.now() : 0;
 const clock = () => new Date(Date.now() + shift);
 let start = 0;
+/** За сколько минут напоминать о деле со временем. */
+export const common = { before: [0] };
 const today = (): Day => {
   const d = clock();
   const day = make(d.getFullYear(), d.getMonth() + 1, d.getDate());
@@ -42,6 +44,7 @@ const row = (d: number | null, text: string, more: Partial<Item> = {}): Item => 
   note: '',
   tags: [],
   repeat: null,
+  remind: null,
   order: n,
   ...more,
 });
@@ -66,7 +69,7 @@ const sample = (): Item[] => [
   row(0, 'Согласовать спецификацию', { ...work, ...done }),
   row(0, 'Совещание по проекту', { ...work, kind: 'event', time: '11:00', dur: 90 }),
   row(0, 'Ответить проектировщикам про кабель и шкафы', work),
-  row(0, 'Забрать посылку', { time: '16:00', dur: 30, note: 'Пункт выдачи на углу, работает до 20:00' }),
+  row(0, 'Забрать посылку', { time: '16:00', dur: 30, note: 'Пункт выдачи на углу, работает до 20:00', remind: [60, 0] }),
   row(0, 'Завтра склад до обеда', { ...work, kind: 'note' }),
   row(1, 'Дежурство по отделу', { ...work, kind: 'event', until: day(3) }),
   row(1, 'Сдать отчёт за месяц', { ...work, top: 1 }),
@@ -261,7 +264,7 @@ const now = (): Now => {
   const left = d.getTime();
   const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (d.getHours() < start ? 0 : 1), start).getTime() - left;
   const old = leftovers();
-  return { day: today(), time: `${two(d.getHours())}:${two(d.getMinutes())}`, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, start, next: Math.max(1, Math.round(next / 1000)), left: old.length, yesterday: old.every((l) => l.day === add(today(), -1)) };
+  return { day: today(), time: `${two(d.getHours())}:${two(d.getMinutes())}`, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, start, next: Math.max(1, Math.round(next / 1000)), left: old.length, yesterday: old.every((l) => l.day === add(today(), -1)), before: common.before };
 };
 
 const leftovers = (): Line[] =>

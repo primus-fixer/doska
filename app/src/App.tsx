@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, KeysSheet, LockScreen, PinFlow, UpdateNotice, keyHint, openMenu, overlayOpen, store, stored, typing, useAndroidBack, useKeys, type KeyGroup, type MenuItem, type PinMode } from '@primus-fixer/kit/ui';
-import { api, LOCKED, message, type Ink, type Line, type LockStatus } from './api';
+import { api, isMobileApp, LOCKED, message, type Ink, type Line, type LockStatus } from './api';
 import * as book from './book';
 import { add, type Day } from './dates';
 import { DeskContext, useDesk, useDeskContext, type Desk, type Tab, type Toast } from './desk';
 import { tintBars, watchKeyboard } from './fit';
 import { applyLook, loadPrefs, type LookPrefs } from './looks';
+import { outsideStyle } from './looks/outside';
 import { useGestures, type GestureOptions } from './page/gestures';
 import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
@@ -162,6 +163,11 @@ export default function App() {
     return () => mq.removeEventListener('change', on);
   }, [prefs]);
 
+  // Виджеты и строка ввода поверх главного экрана выглядят так же.
+  useEffect(() => {
+    if (isMobileApp) api.outsideStyle(outsideStyle(prefs, guess)).catch(() => undefined);
+  }, [prefs, guess]);
+
   useEffect(watchKeyboard, []);
 
   /** Экран входа — только если его ещё нет на экране (он сам спросит отпечаток). */
@@ -241,6 +247,33 @@ export default function App() {
       cloud.then((f) => f());
     };
   }, []);
+
+  // Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода.
+  useEffect(() => {
+    const unlisten = api.onChanged(() => void book.reload()).catch(() => () => undefined);
+    return () => void unlisten.then((f) => f());
+  }, []);
+
+  // Нажали на виджет или уведомление — открыть ту страницу; под PIN-кодом — как только вошли.
+  const awake = ready && !locked && !!desk.today;
+  useEffect(() => {
+    if (!awake) return;
+    const open = () =>
+      api.opened().then(
+        ({ day, what }) => {
+          const { today, go, openDay, openSheet } = live.current;
+          if (what === 'week') go('week');
+          else if (what === 'left') {
+            openDay(today);
+            openSheet({ type: 'left' });
+          } else if (day) openDay(day);
+        },
+        () => undefined,
+      );
+    void open();
+    const unlisten = api.onOpened(() => void open()).catch(() => () => undefined);
+    return () => void unlisten.then((f) => f());
+  }, [awake]);
 
   // Часы: который час (опоздания, шкала) и не наступил ли новый день.
   const next = desk.now?.next;

@@ -5,7 +5,7 @@ import { textZoom } from '../fit';
 import { board } from './board';
 import { paper } from './paper';
 import { plain } from './plain';
-import type { Look } from './types';
+import type { Look, LookTheme } from './types';
 
 export type { Look, Marks } from './types';
 export const LOOKS: Record<string, Look> = { paper, board, plain };
@@ -18,10 +18,10 @@ export const HANDS: Record<string, Hand> = {
   bad: { name: 'Bad Script', css: "'Bad Script', 'Caveat'", k: 0.79, asc: 1.324, desc: 0.648, mid: 0.13 },
   marck: { name: 'Marck Script', css: "'Marck Script', 'Caveat'", k: 0.92, asc: 0.864, desc: 0.385, mid: 0.09 },
 };
-const PRINT: Hand = { name: 'Golos Text', css: "'Golos Text', 'Segoe UI', Roboto, Arial, sans-serif", k: 1, asc: 0.98, desc: 0.22, mid: 0.115 };
-const PRINT_SIZE = 15;
+export const PRINT: Hand = { name: 'Golos Text', css: "'Golos Text', 'Segoe UI', Roboto, Arial, sans-serif", k: 1, asc: 0.98, desc: 0.22, mid: 0.115 };
+export const PRINT_SIZE = 15;
 /** Крупнее буквы не помещаются на линейку в 44 пикселя (для Caveat; у других — с их поправкой). */
-const MAX_HAND = 33;
+export const MAX_HAND = 33;
 /** Во сколько раз крупный шрифт телефона увеличивает рамку страницы — дату, полосу дней, панели: места у неё в обрез… */
 const MAX_FRAME = 1.25;
 /** …и часы у поля и нижнюю панель: там его ещё меньше. */
@@ -54,14 +54,21 @@ export function loadPrefs(): LookPrefs {
   return p;
 }
 
+/** Цвета оформления: свои или из расцветки kit. */
+export function lookColours(p: LookPrefs, theme: 'light' | 'dark'): LookTheme {
+  const flat = (SCHEMES[p.scheme] ?? SCHEMES.shield)[theme];
+  return (
+    LOOKS[p.look][theme] ?? {
+      ui: flat,
+      page: { ...flat, rule: flat.line, margin: 'transparent', red: flat.work, glow: 'transparent', edge: flat.line, shade: 'transparent' },
+    }
+  );
+}
+
 /** Цвета и почерк оформления переменными стилей: рамка — под именами kit, страница — `page-…`. */
 export function lookTokens(p: LookPrefs, theme: 'light' | 'dark'): Tokens {
   const look = LOOKS[p.look];
-  const flat = (SCHEMES[p.scheme] ?? SCHEMES.shield)[theme];
-  const own = look[theme] ?? {
-    ui: flat,
-    page: { ...flat, rule: flat.line, margin: 'transparent', red: flat.work, glow: 'transparent', edge: flat.line, shade: 'transparent' },
-  };
+  const own = lookColours(p, theme);
   const hand = look.hand ? HANDS[p.hand] : PRINT;
   const zoom = textZoom();
   // Система телефона увеличивает текст сама; почерку оставляем столько, сколько помещается на линейку.

@@ -287,8 +287,8 @@ pub fn outside_style(state: State<'_, AppState>, style: String) -> Res<()> {
     Ok(())
 }
 
-/// Спросить у телефона: `ask` — разрешение на уведомления, `notices`, `exact`, `battery` — открыть его настройки, `pin` —
-/// поставить виджет `name`.
+/// Спросить у телефона: `ask` и `allow` — разрешение на уведомления, `notices`, `exact`, `battery` — открыть его настройки,
+/// `pin` — поставить виджет `name`.
 #[tauri::command(async)]
 #[cfg_attr(desktop, allow(unused_variables))]
 pub fn phone(app: AppHandle, what: String, name: Option<String>) -> Res<()> {
@@ -297,7 +297,8 @@ pub fn phone(app: AppHandle, what: String, name: Option<String>) -> Res<()> {
         use tauri_plugin_doska_day::DayBgExt;
         let bg = app.day_bg();
         match what.as_str() {
-            "ask" => bg.ask().map(|_| ()),
+            // «Разрешить» в настройках: телефон больше не спрашивает — открыть его настройки. Сами спрашиваем один раз.
+            "ask" | "allow" => bg.ask(what == "allow").map(|_| ()),
             "pin" => bg.pin(&name.unwrap_or_default()),
             _ => bg.settings(&what),
         }

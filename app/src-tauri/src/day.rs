@@ -8,7 +8,7 @@ use doska_core::clock::{add_days, Hm};
 use doska_core::edit::{Change, Desk, NewLine, Patch, Spot, Written, Wrote};
 use doska_core::parse::Read;
 use doska_core::records::State as Mark;
-use doska_core::remind::Why;
+use doska_core::remind::{self, Why};
 use doska_core::repeat::Rule;
 use doska_core::Date;
 use serde::Serialize;
@@ -30,6 +30,8 @@ pub struct Now {
     left: usize,
     /// …и всё ли оно вчерашнее: «Вчера осталось 3» или «С прошлых дней осталось 5».
     yesterday: bool,
+    /// За сколько минут напоминать о деле со временем, если у него нет своего.
+    before: Vec<u32>,
 }
 
 /// Действие сделано; `undo` — его номер для «Вернуть» (`null` — ничего не поменялось).
@@ -87,7 +89,7 @@ pub fn now(state: State<'_, AppState>, zone: Option<String>) -> Res<Now> {
         let (c, left) = (b.clock, b.leftovers()?);
         let before = add_days(c.today(), -1);
         let yesterday = left.iter().all(|l| l.day == Some(before));
-        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday })
+        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday, before: remind::common(b.store()) })
     })
 }
 

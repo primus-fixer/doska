@@ -28,7 +28,8 @@ import kotlin.math.roundToInt
  * приложения, в dp; картинка обрезана по написанному, чтобы занимать меньше памяти.
  */
 class Painter(private val context: Context, private val style: Style, val tones: Tones) {
-    private val density = context.resources.displayMetrics.density
+    /** Пикселей в одном dp. Не `density`: внутри рисования это слово значит плотность самого холста. */
+    private val unit = context.resources.displayMetrics.density
     /** Крупный шрифт телефона: дела растут, пока помещаются на линейку, рамка — не больше чем на четверть. */
     private val zoom = context.resources.configuration.fontScale.coerceIn(0.85f, 2f)
     private val frame = min(zoom, 1.25f)
@@ -39,13 +40,13 @@ class Painter(private val context: Context, private val style: Style, val tones:
     private val lettering = if (style.byHand) 1.44f * hand.k else 1f
     private val bg = tones["bg"]
 
-    fun px(dp: Float): Int = (dp * density).roundToInt()
+    fun px(dp: Float): Int = (dp * unit).roundToInt()
 
     /* ---------- Чем писать ---------- */
 
     private fun pen(dp: Float, color: Int, font: String, weight: Int): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = face(context, font, weight)
-        textSize = dp * density
+        textSize = dp * unit
         this.color = color
         // У Bad Script и Marck Script одна толщина: на доске, как и в приложении, они жирнее.
         isFakeBoldText = weight >= 600 && (font == "bad" || font == "marck")
@@ -86,7 +87,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val tile = BitmapFactory.decodeResource(context.resources, R.drawable.doska_grain, BitmapFactory.Options().apply { inScaled = false })
         Paint(Paint.FILTER_BITMAP_FLAG).apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { setLocalMatrix(Matrix().apply { setScale(density, density) }) }
+            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { setLocalMatrix(Matrix().apply { setScale(unit, unit) }) }
         }
     }
 
@@ -94,23 +95,23 @@ class Painter(private val context: Context, private val style: Style, val tones:
     private fun Canvas.drawPath(data: String, x: Float, y: Float, side: Float, box: Float, paint: Paint) {
         if (data.isEmpty()) return
         save()
-        translate(x * density, y * density)
-        val k = side * density / box
+        translate(x * unit, y * unit)
+        val k = side * unit / box
         scale(k, k)
         drawPath(paths.getOrPut(data) { PathParser.createPathFromPathData(data) }, paint)
         restore()
     }
 
-    private fun Canvas.write(text: String, x: Float, baseline: Float, paint: Paint) = drawText(text, x * density, baseline * density, paint)
+    private fun Canvas.write(text: String, x: Float, baseline: Float, paint: Paint) = drawText(text, x * unit, baseline * unit, paint)
 
-    private fun width(text: String, paint: Paint) = paint.measureText(text) / density
+    private fun width(text: String, paint: Paint) = paint.measureText(text) / unit
 
-    private fun cut(text: String, paint: TextPaint, dp: Float): String = TextUtils.ellipsize(text, paint, dp * density, TextUtils.TruncateAt.END).toString()
+    private fun cut(text: String, paint: TextPaint, dp: Float): String = TextUtils.ellipsize(text, paint, dp * unit, TextUtils.TruncateAt.END).toString()
 
     /** Базовая линия строки высотой `h`, у которой верх на `top`. */
     private fun base(paint: Paint, top: Float, h: Float): Float {
         val m = paint.fontMetrics
-        return top + h / 2 - (m.ascent + m.descent) / 2 / density
+        return top + h / 2 - (m.ascent + m.descent) / 2 / unit
     }
 
     /* ---------- Страница ---------- */
@@ -126,7 +127,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val y = STEP / 2 + size * (hand.asc - hand.desc) / 2 + 2
         val canvasDraw: Canvas.() -> Unit = {
             val thin = Paint().apply { color = rule }
-            fun across(at: Float) = drawRect(0f, px(at).toFloat(), w * density, px(at) + density.roundToInt().toFloat(), thin)
+            fun across(at: Float) = drawRect(0f, px(at).toFloat(), w * unit, px(at) + unit.roundToInt().toFloat(), thin)
             when (style.paper) {
                 "line" -> across(y)
                 "cell" -> {
@@ -135,7 +136,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
                     var x = GUT - 1
                     while (x > 0) x -= STEP / 2
                     while (x < w) {
-                        drawRect(px(x).toFloat(), 0f, px(x) + density.roundToInt().toFloat(), STEP * density + 1, thin)
+                        drawRect(px(x).toFloat(), 0f, px(x) + unit.roundToInt().toFloat(), STEP * unit + 1, thin)
                         x += STEP / 2
                     }
                 }
@@ -144,8 +145,8 @@ class Painter(private val context: Context, private val style: Style, val tones:
                     var x = GUT - 1
                     while (x > 0) x -= STEP / 2
                     while (x < w) {
-                        drawCircle(x * density, y * density, 1.1f * density, dot)
-                        drawCircle(x * density, (y - STEP / 2) * density, 1.1f * density, dot)
+                        drawCircle(x * unit, y * unit, 1.1f * unit, dot)
+                        drawCircle(x * unit, (y - STEP / 2) * unit, 1.1f * unit, dot)
                         x += STEP / 2
                     }
                 }
@@ -154,7 +155,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         }
         // Линейка на доске едва видна и без зерна, а черта поля — мелом.
         val thick = if (style.byHand) 2f else 1f
-        val side = picture(GUT + 2, STEP) { drawRect((GUT - 1) * density, 0f, (GUT - 1 + thick) * density, STEP * density + 1, fill(margin)) }
+        val side = picture(GUT + 2, STEP) { drawRect((GUT - 1) * unit, 0f, (GUT - 1 + thick) * unit, STEP * unit + 1, fill(margin)) }
         val bitmap = Bitmap.createBitmap(px(w), px(STEP), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         Canvas(bitmap).apply {
@@ -206,17 +207,17 @@ class Painter(private val context: Context, private val style: Style, val tones:
                 // Главное: на бумаге — маркером, на доске — подчёркнуто цветным мелком.
                 val glow = fill(tones["glow"])
                 val (a, h) = Pair(rowBase - rowSize * hand.asc, rowSize * (hand.asc + hand.desc))
-                if (style.byHand) drawRect((LEFT - 4) * density, (rowBase + 6) * density, (LEFT + length + 5) * density, (rowBase + 9) * density, glow)
-                else drawRect((LEFT - 4) * density, (a + h * 0.26f) * density, (LEFT + length + 4) * density, (a + h * 0.76f) * density, glow)
+                if (style.byHand) drawRect((LEFT - 4) * unit, (rowBase + 6) * unit, (LEFT + length + 5) * unit, (rowBase + 9) * unit, glow)
+                else drawRect((LEFT - 4) * unit, (a + h * 0.26f) * unit, (LEFT + length + 4) * unit, (a + h * 0.76f) * unit, glow)
             }
             write(text, LEFT, rowBase, paint)
             if (done) {
                 save()
-                translate((LEFT - if (style.byHand) 4 else 0) * density, (STEP / 2 + rowSize * hand.mid - 4) * density)
+                translate((LEFT - if (style.byHand) 4 else 0) * unit, (STEP / 2 + rowSize * hand.mid - 4) * unit)
                 val span = length + if (style.byHand) 13 else 0
                 val path = Path(paths.getOrPut(STRIKE) { PathParser.createPathFromPathData(STRIKE) })
-                path.transform(Matrix().apply { setScale(span * density / 60, density) })
-                drawPath(path, line(if (flat) tones["ink3"] else ink, style.stroke * density))
+                path.transform(Matrix().apply { setScale(span * unit / 60, unit) })
+                drawPath(path, line(if (flat) tones["ink3"] else ink, style.stroke * unit))
                 restore()
             }
         }
@@ -247,7 +248,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
                 out.add(cut(rest, paint, w))
                 break
             }
-            val fits = paint.breakText(rest, true, w * density, null)
+            val fits = paint.breakText(rest, true, w * unit, null)
             val space = rest.lastIndexOf(' ', fits)
             val at = if (space > 0) space else max(1, fits)
             out.add(rest.substring(0, at).trim())
@@ -277,7 +278,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
     fun plus(): Bitmap = picture(48f, 48f) {
         val box = RectF(px(1f).toFloat(), px(1f).toFloat(), px(47f).toFloat(), px(47f).toFloat())
         if (style.byHand) drawPath(BOX, 0f, 0f, 48f, 48f, line(fade(tones["ink"], 0.74f), 2f))
-        else drawRoundRect(box, 18 * density, 18 * density, fill(tones["inset"]))
+        else drawRoundRect(box, 18 * unit, 18 * unit, fill(tones["inset"]))
         drawPath(PLUS, 12f, 12f, 24f, 24f, line(tones["ink"], 2f))
     }
 
@@ -293,7 +294,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         }
         return picture(PEN, 48f, bright == null) {
             val y = if (style.pens.isEmpty()) 4f else 8f
-            if (style.pens.isEmpty()) drawCircle(PEN / 2 * density, (y + 11) * density, 11 * density, fill(if (on) color else fade(color, 0.42f)))
+            if (style.pens.isEmpty()) drawCircle(PEN / 2 * unit, (y + 11) * unit, 11 * unit, fill(if (on) color else fade(color, 0.42f)))
             else tool(color, 2f, y, on)
             write(name, (PEN - width(name, p)) / 2, base(p, y + if (style.pens.isEmpty()) 24f else 17f, 16f), p)
         }
@@ -315,7 +316,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
     }
 
     private fun Canvas.box(x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) =
-        drawRoundRect(RectF(x * density, y * density, (x + w) * density, (y + h) * density), r * density, r * density, fill(color))
+        drawRoundRect(RectF(x * unit, y * unit, (x + w) * unit, (y + h) * unit), r * unit, r * unit, fill(color))
 
     fun hint(text: String): Bitmap {
         val p = if (hand.printed) label(16f, tones["ink2"]) else written(size, tones["ink2"])
@@ -383,10 +384,10 @@ class Painter(private val context: Context, private val style: Style, val tones:
     /** Сегодняшнее число обведено от руки. */
     private fun Canvas.halo(x: Float, y: Float, w: Float, h: Float) {
         val path = Path(paths.getOrPut(HALO) { PathParser.createPathFromPathData(HALO) })
-        path.transform(Matrix().apply { setScale(w * density / 44, h * density / 36) })
+        path.transform(Matrix().apply { setScale(w * unit / 44, h * unit / 36) })
         save()
-        translate(x * density, y * density)
-        drawPath(path, line(tones[if (style.byHand) "glow" else "red"], (if (style.byHand) 2.6f else 2f) * density))
+        translate(x * unit, y * unit)
+        drawPath(path, line(tones[if (style.byHand) "glow" else "red"], (if (style.byHand) 2.6f else 2f) * unit))
         restore()
     }
 
@@ -398,7 +399,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
             val count = min(4, list.length() - row * 4)
             val x = middle - (count * 9 - 3) / 2f + (i % 4) * 9 + 3
             val color = tones.ink(dot.text("ink"))
-            drawCircle(x * density, (top + 3 + row * 9) * density, 3 * density, fill(if (dot.optBoolean("done")) fade(color, 0.35f) else color))
+            drawCircle(x * unit, (top + 3 + row * 9) * unit, 3 * unit, fill(if (dot.optBoolean("done")) fade(color, 0.35f) else color))
         }
     }
 
@@ -414,7 +415,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
                 val z = (lane.optInt("to") + 1) / 7f * w
                 val y = at * 28f + 1
                 val name = if (lane.text("ink") == "work") "workBg" else "ownBg"
-                if (style.byHand) drawRoundRect(RectF((a + 1) * density, (y + 1) * density, (z - 1) * density, (y + 23) * density), 8 * density, 8 * density, line(ink, 2 * density))
+                if (style.byHand) drawRoundRect(RectF((a + 1) * unit, (y + 1) * unit, (z - 1) * unit, (y + 23) * unit), 8 * unit, 8 * unit, line(ink, 2 * unit))
                 else box(a, y, z - a, 24f, 8f, if (hand.printed) tones[name] else mix(ink, bg, 0.16f))
                 val p = written(if (hand.printed) 12f * frame else size * 0.68f, ink)
                 val text = cut(lane.text("text"), p, z - a - 12)

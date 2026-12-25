@@ -255,7 +255,7 @@ impl<'a> Book<'a> {
         Book { st, clock, steps }
     }
 
-    pub(crate) fn store(&self) -> &'a Store {
+    pub fn store(&self) -> &'a Store {
         self.st
     }
 

@@ -12,13 +12,23 @@ import './styles.css';
 import './looks/looks.css';
 import { TitleBar, customTitleBar } from '@primus-fixer/kit/ui';
 import App from './App';
+import Quick from './quick/Quick';
 
+// Окошко быстрого ввода — та же страница с другим экраном (src-tauri/src/quick.rs).
+const quick = location.hash === '#quick';
+document.documentElement.classList.toggle('is-quick', quick);
 // Своя полоса окна — сразу, чтобы раскладка не прыгала.
-if (customTitleBar) document.documentElement.classList.add('own-titlebar');
+if (customTitleBar && !quick) document.documentElement.classList.add('own-titlebar');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <TitleBar />
-    <App />
+    {quick ? (
+      <Quick />
+    ) : (
+      <>
+        <TitleBar />
+        <App />
+      </>
+    )}
   </StrictMode>,
 );

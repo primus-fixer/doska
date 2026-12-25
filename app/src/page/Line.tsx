@@ -5,6 +5,7 @@ import * as book from '../book';
 import { brief, clock, dayMonth, diff, toMin, zoneTime, type Day } from '../dates';
 import { useDeskContext, type Desk } from '../desk';
 import { look } from '../looks';
+import { remindText } from '../remind';
 import { Icon } from '../ui';
 import { Strike } from './Strike';
 
@@ -171,7 +172,11 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
     .join(' ');
   const card = () => desk.openSheet({ type: 'card', id: line.id });
   const to = line.moved?.to ?? null;
-  const extras = [line.repeat?.label, line.note && 'заметка'].filter(Boolean);
+  // Свои напоминания видно значком; общая настройка у каждого дела со временем — без него.
+  const common = desk.now?.before ?? [];
+  const bell = line.remind?.length ? 'bell' : line.remind && line.time && common.length ? 'hush' : null;
+  const rings = bell && (line.remind!.length ? `напомнить ${remindText(line.remind!, !!line.time)}` : 'без напоминания');
+  const extras = [line.repeat?.label, rings, line.note && 'заметка'].filter(Boolean);
 
   return (
     <div className={cls} data-id={line.id} data-moved={line.moved ? '' : undefined}>
@@ -207,6 +212,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
         {extras.length > 0 && !line.moved && !small && (
           <button type="button" className="extras" aria-label={`${extras.join('; ')}. Подробнее`} title={extras.join('; ')} onMouseDown={keepFocus} onClick={card}>
             {line.repeat && <Icon name="repeat" size={15} />}
+            {bell && <Icon name={bell} size={15} />}
             {line.note && <Icon name="lines" size={15} />}
           </button>
         )}

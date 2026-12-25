@@ -42,6 +42,11 @@ class WatchArgs {
 }
 
 @InvokeArg
+class AskArgs {
+    var insist: Boolean = false
+}
+
+@InvokeArg
 class NameArgs {
     lateinit var name: String
 }
@@ -135,25 +140,27 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    /** Разрешить уведомления: спросить, а если телефон больше не спрашивает — открыть его настройки. */
+    /** Разрешить уведомления: спросить; `insist` — а если телефон больше не спрашивает, открыть его настройки. */
     @Command
     fun ask(invoke: Invoke) {
+        insist = invoke.parseArgs(AskArgs::class.java).insist
         Notices.channels(activity)
         if (Notices.allowed(activity)) return invoke.resolve()
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             asking = System.currentTimeMillis()
             return requestPermissionForAlias("notices", invoke, "asked")
         }
-        settings("notices")
+        if (insist) settings("notices")
         invoke.resolve()
     }
 
     private var asking = 0L
+    private var insist = false
 
     @PermissionCallback
     fun asked(invoke: Invoke) {
         // Ответ пришёл мгновенно, без вопроса: человек уже отказывал, и спрашивать телефон больше не будет.
-        if (!Notices.allowed(activity) && System.currentTimeMillis() - asking < 400) settings("notices")
+        if (insist && !Notices.allowed(activity) && System.currentTimeMillis() - asking < 400) settings("notices")
         invoke.resolve()
     }
 

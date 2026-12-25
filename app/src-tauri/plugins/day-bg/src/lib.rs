@@ -68,9 +68,9 @@ impl<R: Runtime> DayBg<R> {
         self.run("status", serde_json::json!({}))
     }
 
-    /// Спросить разрешение на уведомления.
-    pub fn ask(&self) -> Res<Status> {
-        self.run::<serde_json::Value>("ask", serde_json::json!({}))?;
+    /// Спросить разрешение на уведомления; `insist` — а если телефон больше не спрашивает, открыть его настройки.
+    pub fn ask(&self, insist: bool) -> Res<Status> {
+        self.run::<serde_json::Value>("ask", serde_json::json!({ "insist": insist }))?;
         self.status()
     }
 
