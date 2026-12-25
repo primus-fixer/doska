@@ -6,9 +6,9 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Общий модуль kit 0.15.0 (https://github.com/primus-fixer/kit): хранилище записей, обмен по Wi-Fi,
+# Общий модуль kit 0.17.0 (https://github.com/primus-fixer/kit): хранилище записей, обмен по Wi-Fi,
 # облако и формат копий. Ссылка — на коммит версии; когда у kit есть метка, `rev` заменяется на `tag`.
-kit-core = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf", features = ["store"] }
+kit-core = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815", features = ["store", "search"] }
 getrandom = "0.3"
 # Дни ищутся по указателям в той же базе; версия и сборка SQLCipher — как у kit-core.
 rusqlite = { version = "0.42", default-features = false }

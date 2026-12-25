@@ -19,15 +19,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
 doska-core = { path = "../../crates/doska-core" }
-# Общий модуль kit 0.16.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
+# Общий модуль kit 0.17.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
 # вход по PIN-коду, обмен по Wi-Fi, облако и резервные копии в приложении, значок в трее, обновления.
-kit-core = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
-kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
-kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf", features = ["backup", "tray"] }
+kit-core = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815" }
+kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815" }
+kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815", features = ["backup", "tray"] }
 # Обновления: новая версия из выпусков на GitHub — «Доступна версия X — Обновить».
-tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815" }
 # Код без окна на Android: приёмники в своём процессе зовут `nowindow::answer`.
-tauri-plugin-kit-bg = { git = "https://github.com/primus-fixer/kit", rev = "5bec0d1c33aa09a8d076f971515e1e26a0215ccf" }
+tauri-plugin-kit-bg = { git = "https://github.com/primus-fixer/kit", rev = "353d5b727beee18f52f5b4774ddaa26e52e57815" }
 # Напоминания с кнопками, виджеты и быстрый ввод на Android (на компьютере — пусто).
 tauri-plugin-doska-day = { path = "plugins/day-bg" }
 # Облако: страница Яндекс ID, где создают пароль приложения, открывается в браузере.

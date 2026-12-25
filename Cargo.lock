@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "doska-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "doska-core",
  "getrandom 0.3.4",
@@ -1000,7 +1000,7 @@ dependencies = [
 
 [[package]]
 name = "doska-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.3.4",
  "jiff",
@@ -2273,8 +2273,8 @@ dependencies = [
 
 [[package]]
 name = "kit-cloud"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "base64 0.22.1",
  "kit-core",
@@ -2285,8 +2285,8 @@ dependencies = [
 
 [[package]]
 name = "kit-core"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2295,6 +2295,7 @@ dependencies = [
  "getrandom 0.3.4",
  "miniz_oxide 0.8.9",
  "rusqlite",
+ "rust-stemmers",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2305,8 +2306,8 @@ dependencies = [
 
 [[package]]
 name = "kit-secure"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -2317,8 +2318,8 @@ dependencies = [
 
 [[package]]
 name = "kit-tauri"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3432,6 +3433,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust-stemmers"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e46a2036019fdb888131db7a4c847a1063a7493f971ed94ea82c67eada63ca54"
+dependencies = [
+ "serde",
+ "serde_derive",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4341,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-doska-day"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4390,8 +4401,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-kit-bg"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -4403,8 +4414,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-kit-update"
-version = "0.16.0"
-source = "git+https://github.com/primus-fixer/kit?rev=5bec0d1c33aa09a8d076f971515e1e26a0215ccf#5bec0d1c33aa09a8d076f971515e1e26a0215ccf"
+version = "0.17.0"
+source = "git+https://github.com/primus-fixer/kit?rev=353d5b727beee18f52f5b4774ddaa26e52e57815#353d5b727beee18f52f5b4774ddaa26e52e57815"
 dependencies = [
  "semver",
  "serde",

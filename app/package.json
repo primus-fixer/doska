@@ -1,7 +1,7 @@
 {
   "name": "doska-app",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,7 @@
     "@fontsource/geologica": "^5.3.0",
     "@fontsource/golos-text": "^5.3.0",
     "@fontsource/marck-script": "^5.3.1",
-    "@primus-fixer/kit": "github:primus-fixer/kit#5bec0d1c33aa09a8d076f971515e1e26a0215ccf",
+    "@primus-fixer/kit": "github:primus-fixer/kit#353d5b727beee18f52f5b4774ddaa26e52e57815",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-barcode-scanner": "^2.5.3",
     "react": "^19.3.1",
