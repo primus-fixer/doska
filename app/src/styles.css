@@ -30,6 +30,13 @@
   scrollbar-width: thin;
 }
 
+/* Долгое нажатие на кнопку — её дело, а не выделение слова на ней: так на телефоне открывают число у привычки. */
+.screen button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .app.wide,
 .app.phone {
   height: 100%;

@@ -493,7 +493,7 @@ def habits(page, water, charge):
     at = page.js("(() => { const e = [...document.querySelectorAll('.habit')].find(x => x.textContent.startsWith('Вода')); e.scrollIntoView({ inline: 'nearest', block: 'nearest' }); const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] })()")
     sh("input swipe {0:.0f} {1:.0f} {0:.0f} {1:.0f} 900".format(*at))
     check("долгое нажатие — точное число", until(lambda: page.js("document.querySelector('.sheet .counter-n input')?.value") == "4", 6), page.js("document.querySelector('.sheet')?.textContent"))
-    check("и оно не прибавило стакан", page.amount(water) == 4, page.amount(water))
+    check("и оно не прибавило стакан и не выделило слово", page.amount(water) == 4 and page.js("String(getSelection())") == "", (page.amount(water), page.js("String(getSelection())")))
     shot("05-число")
     sh("input keyevent KEYCODE_BACK")
     until(lambda: page.js("!document.querySelector('.sheet')"), 4)
@@ -867,7 +867,7 @@ def looks(page):
         for night in ["no", "yes"]:
             sh(f"cmd uimode night {night}")
             time.sleep(2)
-            pages(3, f"14-{look}-{'тёмная' if night == 'yes' else 'светлая'}")
+            pages(4, f"14-{look}-{'тёмная' if night == 'yes' else 'светлая'}")
     sh("cmd uimode night no")
 
 
