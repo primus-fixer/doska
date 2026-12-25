@@ -10,6 +10,7 @@ import { outsideStyle } from './looks/outside';
 import { useGestures, type GestureOptions } from './page/gestures';
 import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
+import { imagesOf, pasted, pickPhotos } from './photos';
 import DayScreen from './screens/Day';
 import MonthScreen from './screens/Month';
 import SearchScreen from './screens/Search';
@@ -18,8 +19,11 @@ import SomedayScreen from './screens/Someday';
 import WeekScreen from './screens/Week';
 import { CardSheet } from './sheets/Card';
 import { JumpSheet, PickSheet } from './sheets/Days';
+import { HabitSheet } from './sheets/Habit';
+import { PhotosView, hasCamera } from './sheets/Photos';
 import { LeftSheet } from './sheets/Left';
 import { PackSheet, SetSheet } from './sheets/Sets';
+import { PrintSheet } from './print/Print';
 import { Icon, NAME, NAME_ACC } from './ui';
 
 /** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. Поиск на телефоне открывает лупа на странице дня. */
@@ -54,7 +58,15 @@ const KEYS: KeyGroup[] = [
       [keyHint('Shift+F10'), 'Меню строки, как по правой кнопке мыши'],
     ],
   },
-  { title: 'Ещё', rows: [[keyHint('?'), 'Эта подсказка']] },
+  {
+    title: 'Ещё',
+    rows: [
+      [keyHint('H'), 'Привычки'],
+      [keyHint('Ctrl+P'), 'Печать дня или недели'],
+      [keyHint('Ctrl+V'), 'Снимок из буфера — в строку или на страницу'],
+      [keyHint('?'), 'Эта подсказка'],
+    ],
+  },
 ];
 
 function useWide(): boolean {
@@ -63,7 +75,8 @@ function useWide(): boolean {
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const mq = window.matchMedia(query);
-    const on = () => setWide(mq.matches);
+    // Во время печати ширина — у листа, а не у окна.
+    const on = () => !window.matchMedia('print').matches && setWide(mq.matches);
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
@@ -85,12 +98,15 @@ function lineMenu(desk: Desk, l: Line, day: Day | null): MenuItem[] {
   const task = l.kind === 'task';
   const ink: Ink = l.ink === 'own' ? 'work' : 'own';
   const when = (on: boolean, item: MenuItem): MenuItem[] => (on ? [item] : []);
+  const shoot = (camera: boolean) => void pickPhotos(camera).then((files) => desk.addPhotos(l.id, files));
   return [
     { label: 'Подробнее', icon: 'lines', run: () => desk.openSheet({ type: 'card', id: l.id }) },
     ...when(task, { label: l.state ? 'Вернуть в дела' : 'Сделано', icon: 'check', run: () => desk.toggle(l.id) }),
     ...when(task && !l.state, { label: 'Вычеркнуть', icon: 'x', run: () => desk.mark(l.id, 'dropped', 'Вычеркнуто') }),
     ...when(task && !!l.day, { label: l.top ? 'Убрать из главных' : 'Главное', icon: 'star', run: () => desk.star(l.id, !l.top) }),
     { label: ink === 'work' ? 'Сделать рабочим' : 'Сделать личным', icon: 'pen', run: () => void desk.alter(l, { ink }, { ink }) },
+    ...when(hasCamera, { label: 'Снять фото', icon: 'camera', run: () => shoot(true) }),
+    { label: hasCamera ? 'Фото из галереи' : 'Добавить фото…', icon: 'image', run: () => shoot(false) },
     'sep',
     ...when(l.day !== today, { label: 'На сегодня', icon: 'day', run: () => void desk.put(l, today) }),
     ...when(l.day !== tomorrow, { label: 'На завтра', icon: 'arrow', run: () => void desk.put(l, tomorrow) }),
@@ -350,6 +366,7 @@ export default function App() {
       KeyT: () => desk.go('day'),
       KeyW: () => desk.go('week'),
       KeyM: () => desk.go('month'),
+      KeyH: () => desk.openHabits(desk.tab === 'day' ? desk.day : desk.today),
       KeyN: () => {
         if (['settings', 'month', 'search'].includes(desk.tab)) desk.go('day');
         if (desk.tab === 'someday') desk.setShelf('list');
@@ -371,13 +388,76 @@ export default function App() {
     return () => window.removeEventListener('keydown', f);
   }, [free]);
 
+  // Ctrl+P — своя печать: обычная вывела бы на бумагу кнопки и меню.
+  const canPrint = free && ready;
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyP') return;
+      e.preventDefault();
+      const { tab, openSheet } = live.current;
+      if (canPrint && !overlayOpen()) openSheet({ type: 'print', what: tab === 'week' ? 'week' : 'day' });
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [canPrint]);
+
+  // Снимок вставили или перетащили: в строку, где пишут или над которой держат, иначе — новой заметкой на эту страницу.
+  useEffect(() => {
+    const el = screen.current;
+    if (!el || !free || !ready) return;
+    const here = () => {
+      const { tab, day, today } = live.current;
+      return tab === 'day' ? day : tab === 'someday' ? null : today;
+    };
+    const paste = (e: ClipboardEvent) => {
+      const files = pasted(e.clipboardData);
+      if (!files.length || overlayOpen()) return;
+      e.preventDefault();
+      const { edit, commit, addPhotos, photoLine } = live.current;
+      if (!edit || edit.empty) return void photoLine(here(), files);
+      commit();
+      void addPhotos(edit.id, files);
+    };
+    const rowOf = (e: DragEvent) => (e.target instanceof Element ? e.target.closest<HTMLElement>('.entry[data-id]:not([data-moved])') : null);
+    const mark = (row: HTMLElement | null) => {
+      el.querySelectorAll('.take').forEach((x) => x !== row && x.classList.remove('take'));
+      row?.classList.add('take');
+    };
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      mark(rowOf(e));
+    };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      mark(null);
+      const files = imagesOf(e.dataTransfer.files);
+      const id = rowOf(e)?.dataset.id;
+      const page = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-drop]')?.dataset.drop : undefined;
+      if (id) void live.current.addPhotos(id, files);
+      else void live.current.photoLine(page === 'someday' ? null : (page ?? here()), files);
+    };
+    const leave = (e: DragEvent) => !e.relatedTarget && mark(null);
+    window.addEventListener('paste', paste);
+    el.addEventListener('dragover', over);
+    el.addEventListener('drop', drop);
+    el.addEventListener('dragleave', leave);
+    return () => {
+      window.removeEventListener('paste', paste);
+      el.removeEventListener('dragover', over);
+      el.removeEventListener('drop', drop);
+      el.removeEventListener('dragleave', leave);
+    };
+  }, [free, ready]);
+
   // «Назад» на телефоне: закрыть окно, закончить писать, вернуться на сегодня — и только потом свернуть «Доску».
   const home = desk.tab === 'day' && desk.day === desk.today;
   useAndroidBack(
     () => {
       if (pinFlow) setPinFlow(null);
       else if (document.querySelector('.ctx-menu')) window.dispatchEvent(new Event('blur'));
-      else if (desk.sheet) desk.closeSheet();
+      else if (desk.sheet) desk.back();
       else if (desk.edit) desk.commit();
       else desk.go('day');
     },
@@ -389,7 +469,7 @@ export default function App() {
   useEffect(() => tintBars(framed ? '--bg' : '--page-bg', wide || locked || pinFlow ? '--bg' : '--surf'), [framed, wide, locked, pinFlow, theme, prefs]);
 
   const { tab, sheet, drag, toast } = desk;
-  const writing = tab === 'day' || tab === 'week' || (tab === 'someday' && desk.shelf === 'list') || (tab === 'month' && !wide);
+  const writing = tab === 'day' || tab === 'week' || (tab === 'someday' && desk.shelf === 'list') || (tab === 'month' && !wide && desk.grid === 'lines');
   const over = drag?.over;
   const shelf = over?.end && over.day === null;
   const item = (t: typeof SEARCH, cls: string, size: number) => (
@@ -466,6 +546,9 @@ export default function App() {
         {!locked && sheet?.type === 'left' && <LeftSheet />}
         {!locked && sheet?.type === 'set' && <SetSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'pack' && <PackSheet pack={sheet.pack} />}
+        {!locked && sheet?.type === 'habit' && <HabitSheet key={sheet.id} id={sheet.id} text={sheet.text} />}
+        {!locked && sheet?.type === 'print' && <PrintSheet what={sheet.what} />}
+        {!locked && sheet?.type === 'photos' && <PhotosView key={sheet.line.id} line={sheet.line} at={sheet.at} />}
         {!locked && sheet?.type === 'keys' && <KeysSheet groups={KEYS} onClose={desk.closeSheet} />}
         {/* «Доступна версия X — Обновить»: проверка при запуске и раз в 6 часов. */}
         {!locked && <UpdateNotice api={api} />}

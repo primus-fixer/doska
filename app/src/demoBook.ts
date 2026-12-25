@@ -3,13 +3,14 @@
 import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Written } from './api';
 import { add, clock as short, dayMonth, daysIn, diff, make, parts, toMin, weekday, whenText, type Day } from './dates';
 import { demoRead } from './demoRead';
+import { sample as photos, sampleHabits, type HabitRow } from './demoSamples';
 import { ruleText, type Rule } from './repeat';
 
 type Item = Line & { order: number; gone?: number };
 type Trace = { line: string; day: Day; time: string | null; order: number };
 /** Серия повторов: правила по дням, с которых они действуют; `null` — дальше серии нет. */
 type Series = { id: string; base: Item; rules: [Day, Rule | null][] };
-export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean };
+export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean; habits: HabitRow[] };
 
 // `?now=2026-12-24T23:59:50` — открыть в другое время: посмотреть полночь или чужой день. Часы идут как обычно.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('now');
@@ -46,6 +47,7 @@ const row = (d: number | null, text: string, more: Partial<Item> = {}): Item => 
   subs: [],
   repeat: null,
   remind: null,
+  photos: [],
   order: n,
   ...more,
 });
@@ -96,8 +98,8 @@ const sample = (): Item[] => [
   row(0, 'Созвон с монтажниками', { ...work, ...done, time: '09:30', dur: 30 }),
   row(0, 'Согласовать спецификацию', { ...work, ...done }),
   row(0, 'Совещание по проекту', { ...work, kind: 'event', time: '11:00', dur: 90 }),
-  row(0, 'Ответить проектировщикам про кабель и шкафы', work),
-  row(0, 'Забрать посылку', { time: '16:00', dur: 30, note: 'Пункт выдачи на углу, работает до 20:00', remind: [60, 0] }),
+  row(0, 'Ответить проектировщикам про кабель и шкафы', { ...work, photos: photos('cabinet', 'strip') }),
+  row(0, 'Забрать посылку', { time: '16:00', dur: 30, note: 'Пункт выдачи на углу, работает до 20:00', remind: [60, 0], photos: photos('parcel') }),
   row(0, 'Завтра склад до обеда', { ...work, kind: 'note' }),
   row(1, 'Дежурство по отделу', { ...work, kind: 'event', until: day(3) }),
   row(1, 'Сдать отчёт за месяц', { ...work, top: 1 }),
@@ -119,7 +121,7 @@ const weekly = (d: number, text: string, more: Partial<Item>): Series => {
   return { id: base.id, base, rules: [[day(d), { every: 'week', days: [weekday(day(d)) + 1] }]] };
 };
 
-let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null, sets: [TRIP, GUESTS], tripOff: false };
+let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null, sets: [TRIP, GUESTS], tripOff: false, habits: sampleHabits(T) };
 S.traces[0].line = S.items[7].id;
 
 /* ---------- Повторы: строки появляются, когда на их день посмотрели ---------- */
@@ -158,7 +160,7 @@ function grow(d: Day) {
     const id = `${s.id}@${d}`;
     if (!rule || !hits(rule, from, d, s.id) || S.items.some((i) => i.id === id)) continue;
     const until = s.base.until && s.base.day ? add(d, diff(s.base.day, s.base.until)) : null;
-    S.items.push({ ...s.base, id, day: d, until, state: null, top: 0, subs: s.base.subs.map((x) => ({ ...x, done: false })), repeat: { rule, label: ruleText(rule), day: d } });
+    S.items.push({ ...s.base, id, day: d, until, state: null, top: 0, subs: s.base.subs.map((x) => ({ ...x, done: false })), photos: [], repeat: { rule, label: ruleText(rule), day: d } });
   }
 }
 const seriesOf = (id: string) => (id.includes('@') ? S.series.find((s) => s.id === id.split('@')[0]) : undefined);
@@ -223,7 +225,7 @@ function page(d: Day | null): Page {
   if (d) grow(d);
   const traces = S.traces
     .filter((t) => t.day === d)
-    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], order: t.order })));
+    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], photos: [], order: t.order })));
   const all = [...live().filter((i) => covers(i, d)), ...traces].sort(byOrder);
   const spans = all.filter((i) => i.until);
   const top = all.filter((i) => i.top && !i.until).sort((a, b) => a.top - b.top);

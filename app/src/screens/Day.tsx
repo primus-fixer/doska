@@ -1,7 +1,9 @@
 // Страница дня: дата, полоска недоделанного, список и шкала «По часам» — рядом на широком окне, по очереди на телефоне.
+import { openMenu, type MenuItem } from '@primus-fixer/kit/ui';
 import { linesOf, usePage } from '../book';
-import { MONTHS, WEEKDAYS, dayMonth, near, parts, weekday, type Day } from '../dates';
-import { useDeskContext } from '../desk';
+import { MONTHS, WEEKDAYS, dayMonth, monday, near, parts, weekday, type Day } from '../dates';
+import { useDeskContext, type Printed } from '../desk';
+import { HabitStrip } from '../page/Habits';
 import { Hours, busyText } from '../page/Hours';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
@@ -10,6 +12,37 @@ import { Icon, Seg } from '../ui';
 export function doneOf(day: Day | null, page: ReturnType<typeof usePage>): [number, number] {
   const tasks = linesOf(page).filter((l) => l.kind === 'task' && !l.moved && l.day === day);
   return [tasks.filter((l) => l.state === 'done').length, tasks.length];
+}
+
+/** Печать страницы: на компьютере — значком, на телефоне — в меню «Ещё» вместе с тем, что нужно изредка. */
+export function PrintButton({ what }: { what: Printed }) {
+  const desk = useDeskContext();
+  const print = () => desk.openSheet({ type: 'print', what });
+  if (!desk.wide) {
+    // При крупном шрифте на узком телефоне лупа сверху не помещается — поиск здесь.
+    const items = (): MenuItem[] =>
+      what === 'day'
+        ? [
+            ...(document.querySelector<HTMLElement>('.datebtns .find')?.offsetParent ? [] : [{ label: 'Поиск', icon: 'search', run: () => desk.go('search') }]),
+            { label: 'Напечатать день', icon: 'print', run: print },
+            { label: 'Поставить набор…', icon: 'lines', run: desk.openSets },
+            { label: 'Привычки', icon: 'habits', run: () => desk.openHabits(desk.day) },
+          ]
+        : [
+            ...(desk.week === monday(desk.today) ? [] : [{ label: 'Эта неделя', icon: 'week', run: () => desk.setWeek(monday(desk.today)) }]),
+            { label: 'Напечатать неделю', icon: 'print', run: print },
+          ];
+    return (
+      <button type="button" className="icon-btn" aria-label="Ещё" aria-haspopup="menu" onClick={(e) => openMenu(e, 'Ещё', items())}>
+        <Icon name="dots" size={22} stroke={3} />
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="icon-btn" aria-label="Напечатать" title="Напечатать (Ctrl+P)" onClick={print}>
+      <Icon name="print" size={21} />
+    </button>
+  );
 }
 
 function DateHead({ day }: { day: Day }) {
@@ -45,16 +78,18 @@ function DateHead({ day }: { day: Day }) {
             </button>
           )
         ) : (
-          <button type="button" className="icon-btn" aria-label="Поиск" onClick={() => desk.go('search')}>
+          <button type="button" className="icon-btn find" aria-label="Поиск" onClick={() => desk.go('search')}>
             <Icon name="search" size={22} stroke={2} />
           </button>
         )}
+        {desk.wide && <PrintButton what="day" />}
         <button type="button" className="icon-btn" aria-label="Предыдущий день" onClick={() => desk.flip(-1)}>
           <Icon name="left" size={24} stroke={2} />
         </button>
         <button type="button" className="icon-btn" aria-label="Следующий день" onClick={() => desk.flip(1)}>
           <Icon name="right" size={24} stroke={2} />
         </button>
+        {!desk.wide && <PrintButton what="day" />}
       </div>
       <p className="sum">{!page ? '' : all ? `Сделано ${done} из ${all}` : 'Дел нет'}</p>
       {!desk.wide && (
@@ -122,6 +157,7 @@ export default function DayScreen() {
           </div>
         )}
         {!wide && !list && <Hours day={day} key={`h${day}`} />}
+        <HabitStrip day={day} />
       </section>
       {wide && (
         <section className="leaf">

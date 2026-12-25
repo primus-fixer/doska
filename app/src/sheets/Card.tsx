@@ -1,17 +1,19 @@
 // Карточка строки: всё о ней в одном окне. Подпункты, метки и ссылки — в Details.tsx. Правки записываются сразу; все правки одного
 // открытия возвращает одно «Вернуть». У повтора сверху выбор: «Только это» или «Это и следующие».
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, type Done, type Line, type Patch, type SubEdit } from '../api';
+import { api, message, type Done, type Line, type NewPhoto, type Patch, type SubEdit } from '../api';
 import * as book from '../book';
 import { ZONES, add, clock, dayMonth, shortDay, span, zoneCity } from '../dates';
 import { asNew, useDeskContext } from '../desk';
 import { MarkButton } from '../page/Line';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
 import { KINDS } from '../page/Tray';
+import { notYet, toPhoto } from '../photos';
 import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
 import { Links, Subs, Tags, edited, settle } from './Details';
+import { PhotosField } from './Photos';
 import { RemindPane } from './Remind';
 import { RepeatPane } from './Repeat';
 import { Sheet } from './Sheet';
@@ -34,6 +36,8 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   // Что напечатано, но ещё не записано.
   const typed = useRef<{ patch: Patch; timer?: number }>({ patch: {} });
   const loaded = useRef(!!line);
+  // Снимки новой строки записываются вместе с ней.
+  const shots = useRef<NewPhoto[]>([]);
   // Строка, какой она стала только что: карточку новой закрывают той же кнопкой, что дописывает подпункт.
   const live = useRef(line);
   live.current = line;
@@ -108,6 +112,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
         done = await api.lineSub(made, s.id, { text: s.text }, all, session);
         if (s.done) done = await api.lineSub(made, s.id, { done: true }, false, session);
       }
+      for (const p of shots.current) done = await api.photoAdd(made, p, session);
       return done;
     };
     if (fresh && words) void desk.act(line.repeat ? `Записано: ${line.repeat.label}` : 'Записано', add);
@@ -121,6 +126,20 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const sub = (n: string, edit: SubEdit) => {
     change((l) => ({ ...l, subs: edited(l.subs, n, edit) }));
     if (!fresh) void desk.run(() => api.lineSub(id, n, edit, next, session));
+  };
+
+  const addPhotos = async (files: File[]) => {
+    if (!files.length) return;
+    if (!fresh) return desk.addPhotos(id, files);
+    try {
+      for (const f of files) {
+        const p = await toPhoto(f);
+        shots.current.push(p);
+        change((l) => ({ ...l, photos: [...l.photos, notYet(p)] }));
+      }
+    } catch (e) {
+      desk.say(message(e));
+    }
   };
 
   const { day, zoned, until } = line;
@@ -139,7 +158,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const away = zoned && line.time && (line.time !== zoned.time || (zoned.day && zoned.day !== day));
 
   return (
-    <Sheet title={KINDS.find(([k]) => k === line.kind)![1]} label="Карточка" className="card" onClose={close}>
+    <Sheet title={KINDS.find(([k]) => k === line.kind)![1]} label="Карточка" className="card" onClose={close} onFiles={(files) => void addPhotos(files)}>
       <div className={`card-text ${line.ink}`}>
         <MarkButton line={line} onToggle={() => !fresh && void desk.run(() => api.lineMark(id, line.state ? null : 'done', session))} />
         <textarea
@@ -327,6 +346,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           onBlur={flush}
         />
       </label>
+      <PhotosField photos={line.photos} onAdd={(files) => void addPhotos(files)} onOpen={(at) => !fresh && (flush(), desk.openSheet({ type: 'photos', line, at, back: true }))} />
       <Links text={`${text}\n${note}`} />
       <Tags tags={line.tags} onPick={(tags) => put({ tags })} />
       <div className="sheet-actions sec-actions">

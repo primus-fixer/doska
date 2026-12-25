@@ -9,7 +9,7 @@ import { useDeskContext } from '../desk';
 import { dayWords } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon } from '../ui';
-import { doneOf } from './Day';
+import { PrintButton, doneOf } from './Day';
 
 /** Высота строки на развороте: здесь работают мышью. */
 const STEP = 28;
@@ -26,8 +26,8 @@ const needs = (p: Page | undefined) => (p ? p.top.length + p.rest.length : 0);
 
 /** Высота рядов в строках: каждому дню — его дела и чистая строка, лишнее место — самым низким рядам. Дел больше, чем
  * помещается, — разворот прокручивается. */
-function share(total: number, pages: (Page | undefined)[]): number[] {
-  const n = pages.map((p) => Math.max(needs(p) + 1, 2));
+export function share(total: number, needs: number[]): number[] {
+  const n = needs.map((x) => Math.max(x + 1, 2));
   const out = [Math.max(n[0], n[3], 3), Math.max(n[1], n[4], 3), Math.max(n[2], n[5] + n[6])];
   for (let extra = total - out[0] - out[1] - out[2]; extra > 0; extra--) out[out.indexOf(Math.min(...out))]++;
   let [sat, sun] = [n[5], n[6]];
@@ -73,12 +73,14 @@ function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
             {wide ? 'Эта неделя' : 'Сейчас'}
           </button>
         )}
+        {wide && <PrintButton what="week" />}
         <button type="button" className="icon-btn" data-flip="-7" aria-label="Предыдущая неделя" onClick={() => desk.page(-1)}>
           <Icon name="left" size={24} stroke={2} />
         </button>
         <button type="button" className="icon-btn" data-flip="7" aria-label="Следующая неделя" onClick={() => desk.page(1)}>
           <Icon name="right" size={24} stroke={2} />
         </button>
+        {!wide && <PrintButton what="week" />}
       </div>
     </header>
   );
@@ -98,7 +100,7 @@ function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] 
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const n = share(fit, pages);
+  const n = share(fit, pages.map(needs));
   const ribbons = ribbonsOf(pages);
   // Длинное дело занимает вторую строку, если в его дне есть место: тогда текст виден целиком.
   useLayoutEffect(() => {

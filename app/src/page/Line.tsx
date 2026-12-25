@@ -7,6 +7,7 @@ import { useDeskContext, type Desk } from '../desk';
 import { look } from '../looks';
 import { remindText } from '../remind';
 import { Icon } from '../ui';
+import { Thumb } from './Photos';
 import { Strike } from './Strike';
 
 /** Кнопка не забирает фокус у строки, в которой пишут. */
@@ -238,6 +239,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
             {line.tags.length > 0 && <Icon name="hash" size={14} />}
           </button>
         )}
+        {!line.moved && !small && <Thumb line={line} />}
         {day === null && !editing && <ToDay line={line} />}
         {desk.wide && !line.moved && !desk.edit?.draft && (
           <button type="button" className="dots-btn" aria-label={`Подробнее: ${line.text}`} title={['Подробнее', ...extras].join(' · ')} onMouseDown={keepFocus} onClick={card}>

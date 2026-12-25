@@ -1,7 +1,7 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import { api, type DaySum, type Done, type Line, type Now, type Packs, type Page, type Tag } from './api';
+import { api, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Tag } from './api';
 import type { Day } from './dates';
 
 type Key = string;
@@ -11,8 +11,9 @@ const dayOf = (key: Key): Day | null => (key === SOMEDAY ? null : key);
 
 const pages = new Map<Key, Page>();
 const sums = new Map<Key, DaySum[]>();
-/** Что сейчас на экране: дни и отрезки календаря — и сколько раз. */
-const shown = { pages: new Map<Key, number>(), sums: new Map<Key, number>() };
+const habits = new Map<Key, Habit[]>();
+/** Что сейчас на экране: дни, отрезки календаря и привычек — и сколько раз. */
+const shown = { pages: new Map<Key, number>(), sums: new Map<Key, number>(), habits: new Map<Key, number>() };
 let now: Now | null = null;
 let version = 0;
 const subs = new Set<() => void>();
@@ -56,14 +57,24 @@ export async function reload(): Promise<void> {
   try {
     const days = [...shown.pages.keys()];
     const spans = [...shown.sums.keys()];
-    const got = await inOrder(() => Promise.all([api.now(zone()), days.length ? api.pages(days.map(dayOf)) : [], ...spans.map((k) => api.days(...parseSpan(k)))]));
+    const kept = [...shown.habits.keys()];
+    const got = await inOrder(() =>
+      Promise.all([
+        api.now(zone()),
+        days.length ? api.pages(days.map(dayOf)) : [],
+        Promise.all(spans.map((k) => api.days(...parseSpan(k)))),
+        Promise.all(kept.map((k) => api.habits(...parseSpan(k)))),
+      ]),
+    );
     if (mine !== turn || writing) return;
-    const [n, list, ...rest] = got as [Now, Page[], ...DaySum[][]];
+    const [n, list, dots, marks] = got;
     now = n;
     pages.clear();
     sums.clear();
+    habits.clear();
     list.forEach((p) => pages.set(keyOf(p.day), p));
-    spans.forEach((k, i) => sums.set(k, rest[i]));
+    spans.forEach((k, i) => sums.set(k, dots[i]));
+    kept.forEach((k, i) => habits.set(k, marks[i]));
     bump();
   } catch (e) {
     complain(e);
@@ -155,6 +166,36 @@ export function useDays(from: Day, to: Day): Map<Day, DaySum> {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return new Map((sums.get(key) ?? []).map((s) => [s.day, s]));
+}
+
+/** Привычки, которые шли с `from` по `to`, с отметками; пока читаются — `undefined`. */
+export function useHabits(from: Day, to: Day): Habit[] | undefined {
+  useVersion();
+  const key = `${from}..${to}`;
+  useEffect(() => {
+    const off = show(shown.habits, [key]);
+    if (!habits.has(key))
+      inOrder(() => api.habits(from, to)).then((list) => {
+        habits.set(key, list);
+        bump();
+      }, complain);
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return habits.get(key);
+}
+/** Привычка, которая уже есть на экране. */
+export const findHabit = (id: string): Habit | undefined => [...habits.values()].flat().find((h) => h.id === id);
+/** Отметка видна сразу, не дожидаясь ядра. */
+export function patchHabit(id: string, day: Day, on: boolean) {
+  for (const [k, list] of habits) {
+    const [from, to] = parseSpan(k);
+    if (day < from || day > to) continue;
+    habits.set(
+      k,
+      list.map((h) => (h.id === id ? { ...h, done: on ? [...h.done, day] : h.done.filter((d) => d !== day) } : h)),
+    );
+  }
 }
 
 /** Строка целиком, где бы она ни стояла: для карточки. Перечитывается после каждой правки и обмена. */
