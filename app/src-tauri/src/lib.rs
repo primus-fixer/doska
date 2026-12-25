@@ -10,6 +10,7 @@
 
 use doska_core::book::Colours;
 use doska_core::edit::History;
+use doska_core::find::Index;
 use doska_core::remind::Why;
 use doska_core::Store;
 use serde::{Deserialize, Serialize};
@@ -20,10 +21,12 @@ use tauri::{Manager, State};
 mod backup;
 mod cloud;
 mod day;
+mod find;
 mod lan;
 mod names;
 mod nowindow;
 mod ring;
+mod sets;
 
 #[cfg(desktop)]
 mod background;
@@ -58,6 +61,8 @@ struct AppState {
     history: Mutex<History>,
     /// Какими чернилами писали какие слова — для подсказки цвета.
     colours: Mutex<Colours>,
+    /// Слова всех строк — для поиска.
+    index: Mutex<Index>,
     /// Записи поменялись — напоминания и виджеты считаются заново.
     bell: ring::Bell,
     /// Страница, которую просили открыть кнопкой уведомления, — пока экран её не забрал.
@@ -288,6 +293,7 @@ pub fn run() {
                 zone: Mutex::default(),
                 history: Mutex::default(),
                 colours: Mutex::default(),
+                index: Mutex::default(),
                 bell,
                 #[cfg(desktop)]
                 opened: Mutex::default(),
@@ -381,6 +387,16 @@ pub fn run() {
             day::undo,
             day::deleted,
             day::day_start,
+            day::day_hours,
+            day::line_sub,
+            find::find,
+            find::tags,
+            sets::sets,
+            sets::set_plan,
+            sets::set_place,
+            sets::set_save,
+            sets::set_remove,
+            sets::set_restore,
             ring::reminders,
             ring::reminders_set,
             ring::reminder_test,

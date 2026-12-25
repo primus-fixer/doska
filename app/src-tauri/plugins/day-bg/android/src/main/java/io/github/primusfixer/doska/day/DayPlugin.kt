@@ -100,6 +100,7 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
             activity.getSystemService(ShortcutManager::class.java)?.dynamicShortcuts = listOf(
                 one("new", R.string.doska_new, R.drawable.doska_sc_new, Go.writeIntent(activity)),
                 one("week", R.string.doska_week, R.drawable.doska_sc_week, Go.openIntent(activity, "", "week")),
+                one("sets", R.string.doska_sets, R.drawable.doska_sc_sets, Go.openIntent(activity, "", "sets")),
             )
         } catch (e: RuntimeException) {
             // Главный экран их не показывает — «Доска» работает и без них.

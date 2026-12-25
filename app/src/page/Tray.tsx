@@ -43,7 +43,7 @@ export function Got({ got, bare, reasons, onRefuse }: { got: Read; bare: boolean
         const undo = why ? 'не менять цвет' : 'оставить текстом';
         return (
           <button
-            key={p.what}
+            key={`${p.what} ${p.label}`}
             type="button"
             className={`tag ${p.what === 'ink' ? got.ink : 'own'}`}
             title={why ? `${why}. Нажмите, чтобы ${undo}` : `Нажмите, чтобы ${undo}`}

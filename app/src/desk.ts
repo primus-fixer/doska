@@ -1,13 +1,21 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, isMobileApp, type Done, type Ink, type Line, type Mark, type NewLine, type Part, type Patch, type Read, type Reading, type Spot } from './api';
+import { api, isMobileApp, type Done, type Ink, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import type { StrikeApi } from './page/Strike';
 
-export type Tab = 'day' | 'week' | 'month' | 'someday' | 'settings';
-export type Sheet = { type: 'card'; id: string; fresh?: Line } | { type: 'pick'; id: string } | { type: 'jump' } | { type: 'left' } | { type: 'keys' };
+export type Tab = 'day' | 'week' | 'month' | 'someday' | 'search' | 'settings';
+/** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего. */
+export type Sheet =
+  | { type: 'card'; id: string; fresh?: Line }
+  | { type: 'pick'; id: string }
+  | { type: 'jump' }
+  | { type: 'left' }
+  | { type: 'keys' }
+  | { type: 'set'; pack: Pack }
+  | { type: 'pack'; pack: Pack | null };
 /** Сообщение внизу: `undo` — номер действия для «Вернуть», `open` — открыть страницу, куда всё ушло, `next` — у повтора
  * поменяли один день: то же самое и у следующих. */
 export type Toast = { text: string; undo?: number | null; open?: () => void; next?: () => void };
@@ -61,6 +69,7 @@ export const blank = (more: Partial<Line>): Line => ({
   moved: null,
   note: '',
   tags: [],
+  subs: [],
   repeat: null,
   remind: null,
   ...more,
@@ -81,6 +90,7 @@ export const asNew = (l: Line, text: string, after: string | null): NewLine => (
   top: l.top > 0,
   repeat: l.repeat?.rule ?? null,
   remind: l.remind,
+  tags: l.tags,
 });
 
 /** Какой станет строка, когда понятое превратится в её поля; `null` — уйдёт с этой страницы. */
@@ -88,7 +98,7 @@ function applied(l: Line, text: string, r: Read | null): Line | null {
   if (!r?.text) return { ...l, text };
   if (r.day && r.day !== l.day) return null;
   const time = r.time && !r.zone ? { time: r.time, zoned: null } : {};
-  return { ...l, ...time, text: r.text, ink: r.ink ?? l.ink, kind: r.kind ?? l.kind, dur: r.dur ?? l.dur };
+  return { ...l, ...time, text: r.text, ink: r.ink ?? l.ink, kind: r.kind ?? l.kind, dur: r.dur ?? l.dur, tags: [...l.tags, ...r.tags] };
 }
 
 export type Desk = ReturnType<typeof useDesk>;
@@ -111,6 +121,12 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
   const [drag, setDrag] = useState<Drag | null>(null);
   const [sheet, setSheetState] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  /** «Когда-нибудь»: дела без даты или наборы. */
+  const [shelf, setShelf] = useState<'list' | 'sets'>('list');
+  /** Что ищут: вернулись к поиску — запрос на месте. */
+  const [query, setQuery] = useState('');
+  /** Строка, которую открыли из поиска: её видно сразу. */
+  const [flash, setFlash] = useState<string | null>(null);
   // Пока ни одной даты словами не написали, пустая строка подсказывает, что так можно.
   const [fresh, setFresh] = useState(() => stored('doska.dated', '0') === '0');
   const strikes = useMemo(() => new Map<string, StrikeApi>(), []);
@@ -138,6 +154,12 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     const t = window.setTimeout(() => setToast(null), 5000);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(null), 2400);
+    return () => window.clearTimeout(t);
+  }, [flash]);
 
   const say = (t: string | Toast) => setToast(typeof t === 'string' ? { text: t } : t);
 
@@ -304,6 +326,11 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     strikes,
     here,
     fresh,
+    shelf,
+    query,
+    flash,
+    setShelf,
+    setQuery,
     setWeek,
     setMonth,
     setPicked,
@@ -321,6 +348,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       desk.commit();
       setTab(next);
       setSheetState(null);
+      if (next === 'someday') setShelf('list');
       if (next === 'day') {
         setTurn(0);
         setDay(today);
@@ -333,6 +361,17 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setDay(d);
       if (d === today) setSeen(today);
       setTab('day');
+    },
+    openSets() {
+      desk.go('someday');
+      setShelf('sets');
+    },
+    /** Открывает страницу, на которой стоит найденная строка, и показывает её. */
+    reveal(l: Line) {
+      if (l.day) desk.openDay(l.day);
+      else desk.go('someday');
+      setViewState('list');
+      setFlash(l.id);
     },
     flip(n: 1 | -1) {
       desk.commit();
@@ -367,12 +406,14 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       }
     },
     /** То же с сообщением и «Вернуть». */
-    async act(text: string, f: () => Promise<Done>, open?: () => void) {
+    async act<T extends Done>(text: string | ((done: T) => string), f: () => Promise<T>, open?: () => void): Promise<T | null> {
       try {
-        const { undo } = await book.act(f);
-        if (undo !== null) say({ text, undo, open });
+        const done = await book.act(f);
+        if (done.undo !== null) say({ text: typeof text === 'string' ? text : text(done), undo: done.undo, open });
+        return done;
       } catch (e) {
         fail(e);
+        return null;
       }
     },
     async undo(number: number | null) {
@@ -457,7 +498,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     },
     /** «+» на полочке: чистая строка на том дне, что на экране, даже если пустого места не видно. */
     addHere() {
-      desk.add({ day, week: here.current ?? today, month: picked, someday: null, settings: today }[tab]);
+      desk.add({ day, week: here.current ?? today, month: picked, someday: null, search: today, settings: today }[tab]);
     },
     /** Нажали на пустой час: на компьютере строка появляется в списке, на телефоне открывается карточка. */
     addAt(to: Day, min: number) {

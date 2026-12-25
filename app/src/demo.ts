@@ -3,6 +3,7 @@
 import type { Api, LockStatus, Phone, RemindPrefs, Reminders } from './api';
 import { demoBackup, type CloudStatus, type LanView } from '@primus-fixer/kit/ui';
 import { common, demoBook, demoCount } from './demoBook';
+import { demoMore } from './demoMore';
 import { NAME } from './ui';
 
 let pin: string | null = null;
@@ -143,6 +144,8 @@ export const demo: Api = {
   about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
+  // Наборы и поиск (demoMore.ts).
+  ...demoMore,
   reminders: async () => reminders(),
   remindersSet: async ({ prefs: p, before, keys, ...rest }) => {
     if (p) prefs = p;

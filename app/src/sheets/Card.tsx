@@ -1,7 +1,7 @@
-// Карточка строки: всё о ней в одном окне. Правки записываются сразу; все правки одного открытия возвращает одно
-// «Вернуть». У повтора сверху выбор: «Только это» или «Это и следующие».
+// Карточка строки: всё о ней в одном окне. Подпункты и метки — в Details.tsx. Правки записываются сразу; все правки одного
+// открытия возвращает одно «Вернуть». У повтора сверху выбор: «Только это» или «Это и следующие».
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, type Done, type Line, type Patch } from '../api';
+import { api, type Done, type Line, type Patch, type SubEdit } from '../api';
 import * as book from '../book';
 import { ZONES, add, clock, dayMonth, shortDay, span, zoneCity } from '../dates';
 import { asNew, useDeskContext } from '../desk';
@@ -11,6 +11,7 @@ import { KINDS } from '../page/Tray';
 import { leadsOf, remindText } from '../remind';
 import { ruleText, type Rule } from '../repeat';
 import { Icon, Seg } from '../ui';
+import { Subs, Tags, edited, settle } from './Details';
 import { RemindPane } from './Remind';
 import { RepeatPane } from './Repeat';
 import { Sheet } from './Sheet';
@@ -33,6 +34,9 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   // Что напечатано, но ещё не записано.
   const typed = useRef<{ patch: Patch; timer?: number }>({ patch: {} });
   const loaded = useRef(!!line);
+  // Строка, какой она стала только что: карточку новой закрывают той же кнопкой, что дописывает подпункт.
+  const live = useRef(line);
+  live.current = line;
 
   // Карточку открыли раньше, чем прочиталась строка.
   useEffect(() => {
@@ -55,8 +59,12 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
 
   const common = desk.now?.before ?? [0];
   const next = !!line.repeat && scope === 'next';
+  const change = (f: (l: Line) => Line) => {
+    live.current = live.current && f(live.current);
+    setLine(live.current);
+  };
   const put = (p: Partial<Line>, patch: Patch = p as Patch) => {
-    setLine({ ...line, ...p });
+    change((l) => ({ ...l, ...p }));
     if (!fresh) void desk.run(() => api.lineChange(id, patch, next, session));
   };
   const flush = () => {
@@ -84,12 +92,23 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
     t.timer = window.setTimeout(flush, PAUSE);
   };
   const close = () => {
+    // Начатый подпункт или метка записываются, когда из поля ушли.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    settle();
     flush();
+    const line = live.current!;
     const words = text.trim();
     if (!fresh || words) desk.timed(line.time);
     const add = async () => {
-      const done = await api.lineAdd(asNew(line, words, null), session);
-      return note.trim() ? api.lineChange(done.line ?? id, { note }, !!line.repeat, session) : done;
+      let done = await api.lineAdd(asNew(line, words, null), session);
+      // У повтора заметка и подпункты — сразу у всех дней.
+      const [made, all] = [done.line ?? id, !!line.repeat];
+      if (note.trim()) done = await api.lineChange(made, { note }, all, session);
+      for (const s of line.subs) {
+        done = await api.lineSub(made, s.id, { text: s.text }, all, session);
+        if (s.done) done = await api.lineSub(made, s.id, { done: true }, false, session);
+      }
+      return done;
     };
     if (fresh && words) void desk.act(line.repeat ? `Записано: ${line.repeat.label}` : 'Записано', add);
     desk.closeSheet();
@@ -97,6 +116,11 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const star = async (on: boolean) => {
     if (fresh) return setLine({ ...line, top: on ? 1 : 0 });
     await desk.run(() => api.lineStar(id, on, session));
+  };
+
+  const sub = (n: string, edit: SubEdit) => {
+    change((l) => ({ ...l, subs: edited(l.subs, n, edit) }));
+    if (!fresh) void desk.run(() => api.lineSub(id, n, edit, next, session));
   };
 
   const { day, zoned, until } = line;
@@ -289,6 +313,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           </div>
         </>
       )}
+      {line.kind === 'task' && <Subs line={line} onEdit={sub} />}
       <label className="field">
         <span>Заметка</span>
         <textarea
@@ -302,6 +327,7 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
           onBlur={flush}
         />
       </label>
+      <Tags tags={line.tags} onPick={(tags) => put({ tags })} />
       <div className="sheet-actions sec-actions">
         <button type="button" className="btn primary" onClick={close}>
           Готово

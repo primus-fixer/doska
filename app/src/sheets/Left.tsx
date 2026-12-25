@@ -13,14 +13,14 @@ const leftTitle = (list: { day: Day | null }[], today: Day) => (list.every((l) =
 
 export function LeftSheet() {
   const desk = useDeskContext();
-  const { list, ready } = book.useLeftovers();
+  const list = book.useLeftovers();
   const [pick, setPick] = useState<string | null>(null);
   const { closeSheet, today } = desk;
   useEffect(() => {
-    if (ready && !list.length) closeSheet();
+    if (list && !list.length) closeSheet();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, list.length]);
-  if (!list.length) return null;
+  }, [list]);
+  if (!list?.length) return null;
   const send = (l: Line, day: Day | null) => {
     void desk.act(`Перенесено: ${whenText(day, today)}`, () => api.lineSend([l.id], day, 'end', null));
     setPick(null);

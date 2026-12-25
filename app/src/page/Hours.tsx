@@ -52,10 +52,11 @@ export function Hours({ day }: { day: Day }) {
   const loose = all.filter((l) => !l.time && l.kind === 'task' && !l.state && !l.moved);
   const start = desk.now?.start ?? 0;
   const nowMin = desk.now && day === desk.today ? at(desk.now.time, start) : null;
-  // Шкала с 8 до 22, но раннее и позднее дело — и сам поздний час — её раздвигает.
+  // Часы шкалы выбраны в настройках, но раннее и позднее дело — и сам поздний час — её раздвигает.
+  const [first, last] = desk.now?.hours ?? [8, 22];
   const spans = [...list.map((l) => [at(l.time!, start), at(l.time!, start) + (l.dur ?? HALF)]), ...(nowMin === null ? [] : [[nowMin, nowMin + HALF]])];
-  const from = Math.min(8, ...spans.map(([a]) => Math.floor(a / 60)));
-  const to = Math.max(22, ...spans.map(([, b]) => Math.min(24 + start, Math.ceil(b / 60))));
+  const from = Math.min(first, ...spans.map(([a]) => Math.floor(a / 60)));
+  const to = Math.max(last, ...spans.map(([, b]) => Math.min(24 + start, Math.ceil(b / 60))));
   const y = (min: number) => ((min - from * 60) / 60) * HOUR;
   const ready = !!page;
 
