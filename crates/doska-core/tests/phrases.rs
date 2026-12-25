@@ -25,6 +25,7 @@ fn told(r: &Read) -> String {
     out.extend(r.kind.map(|k| if k == Kind::Note { "заметка".into() } else { "событие".to_string() }));
     out.extend(r.ink.map(|i| if i == Ink::Work { "рабочее".into() } else { "личное".to_string() }));
     out.extend(r.top.then(|| "главное".into()));
+    out.extend(r.tags.iter().map(|t| format!("#{t}")));
     out.join(" ")
 }
 

@@ -2,6 +2,7 @@
 <resources>
     <string name="doska_new">Новое дело</string>
     <string name="doska_week">Неделя</string>
+    <string name="doska_sets">Наборы</string>
     <string name="doska_blank">Откройте «Доску» — и здесь появятся ваши дела</string>
     <string name="doska_share">Доска: новое дело</string>
 

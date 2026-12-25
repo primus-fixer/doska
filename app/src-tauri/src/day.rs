@@ -5,7 +5,7 @@ use crate::ring::clock;
 use crate::{AppState, Res};
 use doska_core::book::{Book, DaySum, Deleted, Line, Page, Reading};
 use doska_core::clock::{add_days, Hm};
-use doska_core::edit::{Change, Desk, NewLine, Patch, Spot, Written, Wrote};
+use doska_core::edit::{Change, Desk, NewLine, Patch, Spot, SubEdit, Written, Wrote};
 use doska_core::parse::Read;
 use doska_core::records::State as Mark;
 use doska_core::remind::{self, Why};
@@ -32,6 +32,8 @@ pub struct Now {
     yesterday: bool,
     /// За сколько минут напоминать о деле со временем, если у него нет своего.
     before: Vec<u32>,
+    /// С какого часа и по какой идёт шкала «По часам».
+    hours: [u8; 2],
 }
 
 /// Действие сделано; `undo` — его номер для «Вернуть» (`null` — ничего не поменялось).
@@ -44,9 +46,8 @@ pub struct Done {
     wrote: Wrote,
 }
 
-
 /// Читает записи.
-fn read<T>(state: &AppState, f: impl FnOnce(Book) -> Res<T>) -> Res<T> {
+pub(crate) fn read<T>(state: &AppState, f: impl FnOnce(Book) -> Res<T>) -> Res<T> {
     let st = state.store()?;
     let clock = clock(state, &st);
     f(Book::new(&st, &clock))
@@ -54,11 +55,11 @@ fn read<T>(state: &AppState, f: impl FnOnce(Book) -> Res<T>) -> Res<T> {
 
 /// Меняет записи и запоминает, как вернуть. `session` — строка или карточка, в которой сейчас пишут: все правки с одним
 /// `session` подряд возвращаются разом.
-fn act(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<Change>) -> Res<Done> {
+pub(crate) fn act(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<Change>) -> Res<Done> {
     act_with(state, session, |d| Ok((f(d)?, Wrote::default())))
 }
 
-fn act_with(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<(Change, Wrote)>) -> Res<Done> {
+pub(crate) fn act_with(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -> Res<(Change, Wrote)>) -> Res<Done> {
     let mut st = state.store()?;
     let clock = clock(state, &st);
     let (change, wrote) = f(&mut Desk::new(&mut st, &clock))?;
@@ -70,7 +71,7 @@ fn act_with(state: &AppState, session: Option<&str>, f: impl FnOnce(&mut Desk) -
     Ok(Done { undo, line, wrote })
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -89,7 +90,7 @@ pub fn now(state: State<'_, AppState>, zone: Option<String>) -> Res<Now> {
         let (c, left) = (b.clock, b.leftovers()?);
         let before = add_days(c.today(), -1);
         let yesterday = left.iter().all(|l| l.day == Some(before));
-        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday, before: remind::common(b.store()) })
+        Ok(Now { day: c.today(), time: c.time(), zone: c.zone_name().map(str::to_string), start: c.start, next: c.till_next_day(), left: left.len(), yesterday, before: remind::common(b.store()), hours: Book::hours(b.store()) })
     })
 }
 
@@ -149,6 +150,12 @@ pub fn line_mark(state: State<'_, AppState>, id: String, mark: Option<Mark>, ses
     act(&state, session.as_deref(), |d| d.mark(&id, mark))
 }
 
+/// Подпункт `n`: новый текст, отметка или удаление.
+#[tauri::command]
+pub fn line_sub(state: State<'_, AppState>, id: String, n: String, edit: SubEdit, next: bool, session: Option<String>) -> Res<Done> {
+    act(&state, session.as_deref(), |d| d.sub(&id, &n, &edit, next))
+}
+
 #[tauri::command]
 pub fn line_star(state: State<'_, AppState>, id: String, on: bool, session: Option<String>) -> Res<Done> {
     act(&state, session.as_deref(), |d| d.star(&id, on))
@@ -196,6 +203,8 @@ pub fn undo(state: State<'_, AppState>, number: Option<u64>) -> Res<bool> {
     let Some(change) = lock(&state.history).take(number) else { return Ok(false) };
     let clock = clock(&state, &st);
     Desk::new(&mut st, &clock).undo(&change)?;
+    // Записал Claude — пусть и в журнале будет видно, что вернули.
+    let _ = doska_core::journal::returned(st.conn(), &change);
     state.bell.ring(Why::Edit);
     Ok(true)
 }
@@ -210,4 +219,10 @@ pub fn deleted(state: State<'_, AppState>) -> Res<Vec<Deleted>> {
 #[tauri::command]
 pub fn day_start(state: State<'_, AppState>, hour: u8) -> Res<Done> {
     act(&state, None, |d| d.set_day_start(hour))
+}
+
+/// С какого часа и по какой идёт шкала «По часам».
+#[tauri::command]
+pub fn day_hours(state: State<'_, AppState>, from: u8, to: u8) -> Res<Done> {
+    act(&state, None, |d| d.set_hours(from, to))
 }

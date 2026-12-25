@@ -40,10 +40,19 @@ export type Line = {
   moved: { to: Day | null } | null;
   note: string;
   tags: string[];
+  /** Подпункты дела. */
+  subs: Point[];
   repeat: Every | null;
   /** За сколько минут напомнить; null — как в настройках, пустой список — не напоминать. */
   remind: number[] | null;
 };
+
+/** Подпункт: номер у каждого свой. */
+export type Point = { id: string; text: string; done: boolean };
+/** Правка подпункта: текст (нового ещё нет — появится), отметка, удаление. */
+export type SubEdit = { text: string } | { done: boolean } | 'gone';
+/** Метка и сколько строк с ней. */
+export type Tag = { name: string; n: number };
 
 /** К какому повтору относится строка: правило, оно же словами, и день, за который она, — её могли перенести. */
 export type Every = { rule: Rule; label: string; day: Day };
@@ -67,6 +76,8 @@ export type Now = {
   yesterday: boolean;
   /** За сколько минут напоминать о деле со временем, если у него нет своего. */
   before: number[];
+  /** С какого часа и по какой идёт шкала «По часам». */
+  hours: [number, number];
 };
 /** Действие сделано. */
 export type Done = {
@@ -80,21 +91,39 @@ export type Done = {
   full: boolean;
 };
 
-export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean; repeat?: Rule | null };
+export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind' | 'tags'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean; repeat?: Rule | null };
 /** Что поменять: поля, которых нет, остаются как есть; null — убрать. */
-export type Patch = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind'>> & { zone?: string | null };
+export type Patch = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note' | 'remind' | 'tags'>> & { zone?: string | null };
 /** Куда поставить: на то же место (на новой странице — в конец), в конец, перед строкой. */
 export type Spot = 'keep' | 'end' | { before: string };
 
 /** Понятое из строки: как показать, из каких слов и — у цвета — какое слово его подсказало. */
-export type Part = { what: 'day' | 'repeat' | 'time' | 'dur' | 'zone' | 'kind' | 'ink' | 'top'; label: string; words: string[]; why?: string };
+export type Part = { what: 'day' | 'repeat' | 'time' | 'dur' | 'zone' | 'kind' | 'ink' | 'top' | 'tag'; label: string; words: string[]; why?: string };
 /** Что понятно из строки: текст без этих слов и поля дела. */
-export type Read = { text: string; day: Day | null; until: Day | null; time: string | null; zone: string | null; dur: number | null; repeat: Rule | null; kind: Kind | null; ink: Ink | null; top: boolean; parts: Part[] };
+export type Read = { text: string; day: Day | null; until: Day | null; time: string | null; zone: string | null; dur: number | null; repeat: Rule | null; kind: Kind | null; ink: Ink | null; top: boolean; tags: string[]; parts: Part[] };
 /** Как читать: `was` — текст готовой строки, когда её открыли (понимаются только новые слова), `skip` — слова, которые
  * велено оставить текстом, `pen` — ручка в руке, `guess` — подсказывать ли цвет, `typing` — слово может быть недописано. */
 export type Reading = { was: string | null; skip: string[]; pen: Ink; guess: boolean; typing: boolean };
 /** Строку дописали. `next` — и у всех следующих повторов. */
 export type Written = { id: string; text: string; new: NewLine | null; next: boolean; how: Reading };
+
+/** Дело набора: на сколько дней позже первого или последнего дня (раньше — меньше нуля). Время и метки — в тексте. */
+export type SetLine = { text: string; from: 'first' | 'last'; shift: number };
+/** Из чего состоит набор: `event` — событие на все дни. */
+export type NewSet = { name: string; ink: Ink; event: string | null; lines: SetLine[] };
+/** `long` — нужен и последний день. */
+export type Pack = NewSet & { id: string; long: boolean };
+/** `trip_off` — готовую «Командировку» убрали: её можно вернуть. */
+export type Packs = { list: Pack[]; trip_off: boolean };
+/** Куда встанет строка набора: `late` — её день прошёл, встанет на сегодня; `on` — ставить ли, пока не сказали иначе. */
+export type Planned = { day: Day; until: Day | null; time: string | null; kind: Kind; ink: Ink; text: string; late: boolean; on: boolean };
+
+/** Подошедшие слова: с какого знака и по какой, без него. */
+export type Spots = [number, number][];
+/** Найденная строка; `also` — слово нашлось не в тексте. */
+export type Hit = Line & { spots: Spots; also: { what: 'note' | 'sub' | 'tag'; text: string; spots: Spots } | null };
+/** Что нашлось: впереди, на прошлых страницах, без даты; `all` — сколько всего, `other` — искали в другой раскладке. */
+export type Found = { ahead: Hit[]; past: Hit[]; loose: Hit[]; all: number; other: string | null };
 
 /** Что показывать на этом устройстве: `morning` и `evening` — во сколько, null — не нужно; `open` — текст дел и при
  * PIN-коде. */
@@ -107,12 +136,16 @@ export type Computer = { tray: boolean; autostart: boolean; keys: string | null;
 export type Reminders = RemindPrefs & { before: number[]; pin: boolean; phone: Phone | null; computer: Computer | null };
 export type RemindChange = { prefs?: RemindPrefs; before?: number[]; tray?: boolean; autostart?: boolean; keys?: string };
 
+/** Обращение Claude: `wrote` — что-то записал, это можно вернуть. */
+export type ClaudeEntry = { id: number; at: number; text: string; wrote: boolean; undone: boolean };
+export type ClaudeStatus = { desktop: boolean; on: boolean; write: boolean; log: ClaudeEntry[] };
+
 /** Строка из окошка быстрого ввода. */
 export type Quick = { text: string; pen: Ink; skip: string[]; guess: boolean; typing: boolean };
 
 const call = async <T,>(cmd: string, args?: Record<string, unknown>) => (await import('@tauri-apps/api/core')).invoke<T>(cmd, args);
 
-const on = async (event: string, f: () => void) => (await import('@tauri-apps/api/event')).listen(event, () => f());
+const on = async <T = void,>(event: string, f: (payload: T) => void) => (await import('@tauri-apps/api/event')).listen<T>(event, (e) => f(e.payload));
 
 const real = {
   // Вход по PIN-коду, отпечатку и Windows Hello — команды kit-tauri.
@@ -124,6 +157,8 @@ const real = {
   // Обновления из выпусков на GitHub — плагин kit-update.
   ...updateCommands(),
   about: () => call<About>('about'),
+  /** Открывает ссылку, телефон или почту тем, чем их открывает система. */
+  openLink: (url: string) => call<void>('open_link', { url }),
   /** Который сейчас день; zone — пояс, который видит экран. */
   now: (zone: string | null) => call<Now>('now', { zone }),
   pages: (days: (Day | null)[]) => call<Page[]>('pages', { days }),
@@ -141,6 +176,8 @@ const real = {
   lineRepeat: (id: string, rule: Rule | null, session: string | null) => call<Done>('line_repeat', { id, rule, session }),
   lineMark: (id: string, mark: Mark | null, session: string | null) => call<Done>('line_mark', { id, mark, session }),
   lineStar: (id: string, on: boolean, session: string | null) => call<Done>('line_star', { id, on, session }),
+  /** Подпункт `n`; отметка — всегда только у этого дня повтора. */
+  lineSub: (id: string, n: string, edit: SubEdit, next: boolean, session: string | null) => call<Done>('line_sub', { id, n, edit, next, session }),
   lineSend: (ids: string[], day: Day | null, spot: Spot, session: string | null) => call<Done>('line_send', { ids, day, spot, session }),
   lineSendNext: (id: string, day: Day, session: string | null) => call<Done>('line_send_next', { id, day, session }),
   lineRemove: (id: string, next: boolean) => call<Done>('line_remove', { id, next }),
@@ -151,6 +188,31 @@ const real = {
   undo: (number: number | null) => call<boolean>('undo', { number }),
   deleted: () => call<Deleted[]>('deleted'),
   dayStart: (hour: number) => call<Done>('day_start', { hour }),
+  dayHours: (from: number, to: number) => call<Done>('day_hours', { from, to }),
+
+  // Метки, поиск и наборы (`src-tauri/src/find.rs` и `sets.rs`).
+  tags: () => call<Tag[]>('tags'),
+  /** Пустой запрос готовит слова заранее: первый поиск самый долгий. */
+  find: (q: string) => call<Found>('find', { q }),
+  sets: () => call<Packs>('sets'),
+  setPlan: (id: string, first: Day, last: Day) => call<Planned[]>('set_plan', { id, first, last }),
+  /** Ставит набор: `name` — как назвать событие, `skip` — какие строки плана не ставить; `n` — сколько встало. */
+  setPlace: (id: string, first: Day, last: Day, name: string | null, skip: number[]) => call<Done & { n: number }>('set_place', { id, first, last, name, skip }),
+  setSave: (id: string, set: NewSet) => call<Done>('set_save', { id, set }),
+  setRemove: (id: string) => call<Done>('set_remove', { id }),
+  setRestore: () => call<Done>('set_restore'),
+
+  // Коннектор Claude (`src-tauri/src/claude.rs`).
+  claudeStatus: () => call<ClaudeStatus>('claude_status'),
+  claudeSet: (on: boolean, write: boolean) => call<ClaudeStatus>('claude_set', { on, write }),
+  /** Журнал дальше — раньше обращения `before`. */
+  claudeLog: (before: number) => call<ClaudeEntry[]>('claude_log', { before }),
+  claudeLogClear: () => call<void>('claude_log_clear'),
+  claudeUndo: (id: number) => call<void>('claude_undo', { id }),
+  /** Сохраняет расширение в «Загрузки»; open — и открывает: приложение Claude предложит его установить. */
+  claudeBundle: (open: boolean) => call<string>('claude_bundle', { open }),
+  /** Claude что-то сделал; undo — номер действия для «Вернуть». */
+  onClaude: (f: (e: { entry: ClaudeEntry; undo: number | null }) => void) => on('claude', f),
 
   // Напоминания, виджеты и быстрый ввод (`src-tauri/src/ring.rs` и `quick.rs`).
   reminders: () => call<Reminders>('reminders'),
@@ -163,7 +225,7 @@ const real = {
    * настройки, поставить виджет. */
   phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
   /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
-  opened: () => call<{ day: Day; what: '' | 'week' | 'left' }>('opened'),
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' }>('opened'),
   onOpened: (f: () => void) => on('opened', f),
   /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
   onChanged: (f: () => void) => on('changed', f),

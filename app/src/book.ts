@@ -1,7 +1,7 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, type DaySum, type Done, type Line, type Now, type Page } from './api';
+import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { api, type DaySum, type Done, type Line, type Now, type Packs, type Page, type Tag } from './api';
 import type { Day } from './dates';
 
 type Key = string;
@@ -118,7 +118,8 @@ function show(map: Map<Key, number>, keys: Key[]) {
     });
 }
 
-const useVersion = () => useSyncExternalStore(subscribe, () => version);
+/** Меняется после каждой правки и обмена: пора перечитать то, чего на страницах нет. */
+export const useVersion = () => useSyncExternalStore(subscribe, () => version);
 
 /** Страницы дней; пока читаются — `undefined`. */
 export function usePages(days: (Day | null)[]): (Page | undefined)[] {
@@ -157,7 +158,7 @@ export function useDays(from: Day, to: Day): Map<Day, DaySum> {
 }
 
 /** Строка целиком, где бы она ни стояла: для карточки. Перечитывается после каждой правки и обмена. */
-export function useLine(id: string, fresh?: Line): [Line | null, (l: Line) => void] {
+export function useLine(id: string, fresh?: Line): [Line | null, Dispatch<SetStateAction<Line | null>>] {
   const v = useVersion();
   const [line, setLine] = useState<Line | null>(() => fresh ?? find(id) ?? null);
   useEffect(() => {
@@ -172,19 +173,27 @@ export function useLine(id: string, fresh?: Line): [Line | null, (l: Line) => vo
   return [line, setLine];
 }
 
-/** Недоделанное с прошлых страниц; `ready` — уже прочитано. */
-export function useLeftovers(): { list: Line[]; ready: boolean } {
+/** То, чего нет на страницах: читается сразу и после каждой правки и обмена. Пока не прочитано — `null`. */
+function useRead<T>(f: () => Promise<T>): T | null {
   const v = useVersion();
-  const [state, set] = useState<{ list: Line[]; ready: boolean }>({ list: [], ready: false });
+  const [got, set] = useState<T | null>(null);
   useEffect(() => {
     let alive = true;
-    inOrder(api.leftovers).then((list) => alive && !writing && set({ list, ready: true }), complain);
+    inOrder(f).then((x) => alive && !writing && set(x), complain);
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v]);
-  return state;
+  return got;
 }
+
+/** Недоделанное с прошлых страниц. */
+export const useLeftovers = () => useRead<Line[]>(api.leftovers);
+export const useSets = () => useRead<Packs>(api.sets);
+const NONE: Tag[] = [];
+/** Метки, которые уже есть: частые — первыми. */
+export const useTags = () => useRead<Tag[]>(api.tags) ?? NONE;
 
 /** Который сейчас день и час; `null` — ещё не прочитано. */
 export function useNow(): Now | null {
@@ -225,7 +234,7 @@ export function insert(line: Line, after: string | null) {
 
 /** Правка: сразу на экране (`local`), потом в ядре, потом перечитать. Не вышло — экран вернётся к тому, что в базе, а
  * ошибка уйдёт вызвавшему. */
-export async function act(run: () => Promise<Done>, local?: () => void): Promise<Done> {
+export async function act<T extends Done>(run: () => Promise<T>, local?: () => void): Promise<T> {
   if (local) {
     local();
     bump();

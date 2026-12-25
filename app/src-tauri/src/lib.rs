@@ -10,6 +10,7 @@
 
 use doska_core::book::Colours;
 use doska_core::edit::History;
+use doska_core::find::Index;
 use doska_core::remind::Why;
 use doska_core::Store;
 use serde::{Deserialize, Serialize};
@@ -18,12 +19,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{Manager, State};
 
 mod backup;
+mod claude;
 mod cloud;
 mod day;
+mod find;
 mod lan;
 mod names;
 mod nowindow;
 mod ring;
+mod sets;
 
 #[cfg(desktop)]
 mod background;
@@ -58,6 +62,8 @@ struct AppState {
     history: Mutex<History>,
     /// Какими чернилами писали какие слова — для подсказки цвета.
     colours: Mutex<Colours>,
+    /// Слова всех строк — для поиска.
+    index: Mutex<Index>,
     /// Записи поменялись — напоминания и виджеты считаются заново.
     bell: ring::Bell,
     /// Страница, которую просили открыть кнопкой уведомления, — пока экран её не забрал.
@@ -184,6 +190,25 @@ fn about(state: State<'_, AppState>) -> Res<About> {
     Ok(About { version: APP_VERSION, key_method: kit_secure::method(), device: st.device().to_string(), records: st.event_count().map_err(err)? })
 }
 
+/// Из текста дела открывается только то, что открывают браузер, звонилка и почта.
+fn safe_link(url: &str) -> bool {
+    ["https://", "http://", "mailto:", "tel:"].iter().any(|k| url.len() > k.len() && url.starts_with(k)) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+}
+
+/// Открывает ссылку, телефон или почту из дела — тем, чем их открывает система. На телефоне ответа ждут, поэтому не в главном
+/// потоке.
+#[tauri::command(async)]
+fn open_link(app: tauri::AppHandle, url: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if !safe_link(&url) {
+        return Err("Такую ссылку «Доска» не открывает".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| {
+        eprintln!("ссылка не открылась: {e}");
+        "Открыть нечем: для этого нет приложения".into()
+    })
+}
+
 /// Кнопка уведомления: показать окно и страницу; `what` — `left`, если нужно ещё и недоделанное.
 #[cfg(desktop)]
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -237,6 +262,12 @@ fn desktop_start(app: &tauri::AppHandle) -> Why {
     }
 }
 
+/// `doska --mcp` — посредник коннектора для приложения Claude.
+#[cfg(desktop)]
+pub fn mcp_relay() -> i32 {
+    claude::relay()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -288,6 +319,7 @@ pub fn run() {
                 zone: Mutex::default(),
                 history: Mutex::default(),
                 colours: Mutex::default(),
+                index: Mutex::default(),
                 bell,
                 #[cfg(desktop)]
                 opened: Mutex::default(),
@@ -300,6 +332,9 @@ pub fn run() {
             #[cfg(mobile)]
             let why = Why::Open;
             ring::start(app.handle(), heard, why);
+            // Первый запрос Claude может прийти сразу — поэтому после всего остального.
+            #[cfg(desktop)]
+            claude::start(app.handle().clone(), dir);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -360,6 +395,7 @@ pub fn run() {
             backup::backup_restore,
             backup::backup_discard,
             about,
+            open_link,
             day::now,
             day::pages,
             day::days,
@@ -381,6 +417,22 @@ pub fn run() {
             day::undo,
             day::deleted,
             day::day_start,
+            day::day_hours,
+            day::line_sub,
+            claude::claude_status,
+            claude::claude_set,
+            claude::claude_log,
+            claude::claude_log_clear,
+            claude::claude_undo,
+            claude::claude_bundle,
+            find::find,
+            find::tags,
+            sets::sets,
+            sets::set_plan,
+            sets::set_place,
+            sets::set_save,
+            sets::set_remove,
+            sets::set_restore,
             ring::reminders,
             ring::reminders_set,
             ring::reminder_test,
@@ -403,6 +455,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_links_are_opened() {
+        for good in ["https://example.com/okna?a=1#b", "http://192.168.1.1", "mailto:info@i-mt.net", "tel:+79123456789"] {
+            assert!(safe_link(good), "{good}");
+        }
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "C:\\Windows\\System32\\calc.exe", "ms-settings:", "https://a b", "tel:", "https://a\"&calc"] {
+            assert!(!safe_link(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn key_is_created_once_and_never_replaced() {

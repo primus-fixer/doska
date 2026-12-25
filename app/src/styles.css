@@ -265,6 +265,13 @@
   margin-right: 8px;
 }
 
+/* В узком окне дате нужно место, а «Сегодня» есть и в меню слева. */
+@media (max-width: 1060px) {
+  .app.wide .spread .datebtns .btn {
+    display: none;
+  }
+}
+
 .sum {
   color: var(--ink2);
   text-wrap: balance;
@@ -354,17 +361,20 @@
 .wev,
 .edge,
 .card-text,
+.sub,
+.set,
+.fline,
 .hand,
 .quick-text {
   --ink-of: var(--own);
 }
 
-:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .hand, .quick-text).work {
+:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .sub, .set, .fline, .hand, .quick-text).work {
   --ink-of: var(--work);
 }
 
 /* Внутри карточки цвет чернил — от самого дела. */
-.card-text .hand {
+:is(.card-text, .sub) .hand {
   --ink-of: inherit;
 }
 
@@ -461,6 +471,36 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* Строка, которую открыли из поиска: пятно под ней гаснет само. */
+.entry.flash {
+  isolation: isolate;
+}
+
+.entry.flash::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 3px -6px 3px calc(var(--gut) - 2px);
+  border-radius: 10px;
+  background: var(--page-glow, var(--ownBg));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .entry.flash::before {
+    animation: flash 2.4s ease-in forwards;
+  }
+
+  @keyframes flash {
+    55% {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
+  }
 }
 
 .t-note .txt {
@@ -1307,7 +1347,7 @@
 }
 
 .mday.other {
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
 .mday.today > .num {
@@ -1382,9 +1422,195 @@
   border-top: 1px solid var(--line);
 }
 
+/* ---------- «Когда-нибудь»: без даты и наборы ---------- */
+
+.datehead.shelves {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.datehead.shelves > .seg {
+  grid-column: auto;
+}
+
+.app.phone .datehead.shelves {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app.phone .datehead.shelves > .seg {
+  justify-self: start;
+}
+
 .when {
   color: var(--ink2);
   white-space: nowrap;
+}
+
+.sets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  align-items: start;
+  gap: 14px;
+  padding: 4px 16px 20px;
+}
+
+.app.wide .sets {
+  padding-inline: 22px;
+}
+
+.set {
+  padding: 6px 8px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.set-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.set-head .sec {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.set-head .icon-btn {
+  color: var(--ink2);
+}
+
+.set ul,
+.setplan {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set li {
+  display: grid;
+  grid-template-columns: minmax(8.6em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+
+.set .t {
+  color: var(--ink-of);
+  font-family: var(--page-font);
+  font-size: calc(var(--page-size) * 0.92);
+  font-weight: var(--page-weight);
+  line-height: calc(32px / var(--page-lz));
+  overflow-wrap: anywhere;
+}
+
+.sets-more {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.sets-more .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Поиск ---------- */
+
+.searchbox {
+  gap: 14px;
+  padding: 4px 16px 20px;
+}
+
+.app.wide .searchbox {
+  padding-inline: 22px;
+}
+
+.searchbox > * {
+  flex: none;
+}
+
+.search-field input {
+  font-size: 16px;
+}
+
+.search-field .clear {
+  width: 44px;
+  height: 44px;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.found {
+  display: flex;
+  flex-direction: column;
+}
+
+.found > h2 {
+  margin: 0 0 4px;
+  font-weight: 400;
+}
+
+.fline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 5px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+
+.fbody {
+  min-width: 0;
+}
+
+.fline .t {
+  color: var(--ink-of);
+  font-family: var(--page-font);
+  font-size: var(--page-size);
+  font-weight: var(--page-weight);
+  line-height: calc(32px / var(--page-lz));
+}
+
+.fmore {
+  display: block;
+  padding-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.fline:is(.is-done, .is-dropped) .t {
+  color: color-mix(in srgb, var(--ink-of) 70%, var(--bg));
+  text-decoration: line-through;
+}
+
+.fline mark {
+  padding: 0 2px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  background: var(--page-mark-bg, var(--ownBg));
+  color: inherit;
+}
+
+@media (hover: hover) {
+  .fline:hover .t {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 4px;
+  }
+
+  .fline:is(.is-done, .is-dropped):hover .t {
+    text-decoration: line-through;
+  }
 }
 
 /* ---------- Ручка в руке и панель строки ---------- */
@@ -1660,6 +1886,7 @@
 }
 
 .card-text .mark,
+.sub .mark,
 .left .mark {
   flex: none;
   width: 40px;
@@ -1680,6 +1907,131 @@
 
 .card-text textarea:focus {
   border-color: var(--ink);
+}
+
+/* Подпункты — те же строки, только мельче. */
+.subs {
+  display: flex;
+  flex-direction: column;
+}
+
+.sub {
+  display: flex;
+  align-items: flex-start;
+  margin: 0 -8px;
+}
+
+.sub textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: calc(var(--page-size) * 0.92);
+  resize: none;
+}
+
+.sub:focus-within textarea {
+  box-shadow: 0 1.5px 0 var(--line);
+}
+
+.sub.is-done textarea {
+  color: color-mix(in srgb, var(--ink-of) 72%, var(--bg));
+  text-decoration: line-through;
+}
+
+.sub .icon-btn {
+  color: var(--ink3);
+}
+
+.sub-new {
+  margin-top: 2px;
+}
+
+.tag-new.input {
+  width: 9.6em;
+  min-height: 42px;
+}
+
+.linkchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.linkchip svg {
+  flex: none;
+  color: var(--ink2);
+}
+
+.linkchip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Набор: что куда встанет и сами его дела. */
+.setplan label {
+  display: grid;
+  grid-template-columns: 20px minmax(7.4em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.setplan input {
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  margin: 9px 0 0;
+  accent-color: var(--ink);
+}
+
+.setplan .hand {
+  overflow-wrap: anywhere;
+}
+
+.setplan .off .hand {
+  opacity: 0.72;
+  text-decoration: line-through;
+}
+
+.setlines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.setline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12.6em 40px;
+  gap: 6px;
+  width: 100%;
+}
+
+.setlines > .link-btn {
+  min-height: 44px;
+}
+
+.setline .icon-btn {
+  width: 40px;
+  color: var(--ink3);
+}
+
+@media (max-width: 560px) {
+  .setline {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .setline select {
+    grid-area: 2 / 1;
+  }
 }
 
 .card-row {
@@ -1816,7 +2168,7 @@
 
 /* Кнопка выше строки текста, поэтому стоит отдельно и не сдвигает её с линейки. */
 .tail:has(.dayto) {
-  min-width: 34px;
+  padding-right: 30px;
 }
 
 .dayto {
@@ -1851,12 +2203,12 @@
   color: var(--warn);
 }
 
-.look-plain .md.off {
+.look-plain .md.off:not(.on) {
   color: var(--work);
 }
 
 .md.other {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 
 .md.today .num {
@@ -1979,6 +2331,28 @@
 
 .field.inline input {
   width: auto;
+}
+
+/* О чём спросить Claude и что он делал. */
+.asks {
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.asks li + li {
+  margin-top: 4px;
+}
+
+.settings .cloud-check + .sec-actions {
+  margin-top: 8px;
+}
+
+.clog .row-label > span {
+  overflow-wrap: anywhere;
+}
+
+.struck {
+  text-decoration: line-through;
 }
 
 /* Чего не разрешает телефон и какие есть виджеты: слова слева, кнопка справа. */

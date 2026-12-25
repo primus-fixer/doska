@@ -37,9 +37,16 @@ function DateHead({ day }: { day: Day }) {
         </button>
       </h1>
       <div className="datebtns">
-        {day !== desk.today && (
-          <button type="button" className="btn small" onClick={() => desk.openDay(desk.today)}>
-            Сегодня
+        {/* На телефоне «Сегодня» — внизу, а здесь — лупа. */}
+        {desk.wide ? (
+          day !== desk.today && (
+            <button type="button" className="btn small" onClick={() => desk.openDay(desk.today)}>
+              Сегодня
+            </button>
+          )
+        ) : (
+          <button type="button" className="icon-btn" aria-label="Поиск" onClick={() => desk.go('search')}>
+            <Icon name="search" size={22} stroke={2} />
           </button>
         )}
         <button type="button" className="icon-btn" aria-label="Предыдущий день" onClick={() => desk.flip(-1)}>

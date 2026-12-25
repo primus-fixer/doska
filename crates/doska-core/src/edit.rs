@@ -1,4 +1,4 @@
-//! Правки: новая строка, текст, отметка, перенос, повтор, главное, удаление — и «Вернуть».
+//! Правки: новая строка, текст, подпункты, отметка, перенос, повтор, главное, удаление — и «Вернуть».
 //!
 //! Правки повтора — «только это» или «это и следующие» (`next`). «Только это» записывается у одного дня и только то, чем
 //! он отличается от серии; «это и следующие» — у серии, начиная с этого дня: прошлые страницы от неё не меняются.
@@ -13,8 +13,7 @@ use crate::order;
 use crate::parse::Read;
 use crate::records::*;
 use crate::repeat::Rule;
-use crate::words;
-use crate::{text, Res};
+use crate::{tags, text, words, Res};
 use jiff::civil::Date;
 use kit_core::store::{EventBody, Store};
 use serde::de::DeserializeOwned;
@@ -26,6 +25,8 @@ use std::collections::VecDeque;
 pub const SETTLED: &str = "left.settled";
 /// Настройка: час, с которого начинается новый день (0–5).
 pub const DAY_START: &str = "day.start";
+/// Настройка: с какого часа и по какой идёт шкала «По часам».
+pub const DAY_HOURS: &str = "day.hours";
 
 /// Сделанное действие. Записывается и целиком: кнопку уведомления возвращают, когда процесс, который её выполнил, мог уже
 /// закрыться.
@@ -74,6 +75,7 @@ pub struct NewLine {
     /// Повтор; `day` тогда — с какого дня.
     pub repeat: Option<Rule>,
     pub note: String,
+    pub tags: Vec<String>,
     /// За сколько минут напомнить; `None` — как в общей настройке.
     pub remind: Option<Vec<u32>>,
 }
@@ -96,6 +98,17 @@ pub struct Patch {
     pub note: Option<String>,
     #[serde(deserialize_with = "given")]
     pub remind: Option<Option<Vec<u32>>>,
+    /// Все метки строки.
+    pub tags: Option<Vec<String>>,
+}
+
+/// Правка подпункта: новый текст (нового подпункта ещё нет — он появится), отметка, удаление.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubEdit {
+    Text(String),
+    Done(bool),
+    Gone,
 }
 
 /// Строка, которую дописали: понятое из неё станет полями дела.
@@ -146,6 +159,9 @@ pub enum Spot {
 /// Самая длинная строка: страница — не документ, а подробности — в заметке.
 const MAX_TEXT: usize = 2_000;
 const MAX_NOTE: usize = 100_000;
+const MAX_SUB: usize = 500;
+/// Больше подпунктов — уже отдельные дела.
+const MAX_SUBS: usize = 50;
 /// Напоминают не больше чем за неделю и не больше пяти раз об одном деле.
 const MAX_BEFORE: u32 = 7 * 24 * 60;
 const MAX_REMIND: usize = 5;
@@ -165,8 +181,12 @@ impl<'a> Desk<'a> {
         Desk { st, clock, steps: Vec::new() }
     }
 
+    pub(crate) fn clock(&self) -> &'a Clock {
+        self.clock
+    }
+
     /// Записи вместе с тем, что уже поменяли, но ещё не записали.
-    fn book(&self) -> Book<'_> {
+    pub(crate) fn book(&self) -> Book<'_> {
         Book::over(self.st, self.clock, &self.steps)
     }
 
@@ -174,7 +194,7 @@ impl<'a> Desk<'a> {
         self.book().get(kind, id)
     }
 
-    fn put(&mut self, kind: &str, id: &str, after: Option<Value>) -> Res<()> {
+    pub(crate) fn put(&mut self, kind: &str, id: &str, after: Option<Value>) -> Res<()> {
         if let Some(s) = self.steps.iter_mut().find(|s| s.kind == kind && s.id == id) {
             s.after = after;
         } else {
@@ -250,7 +270,7 @@ impl<'a> Desk<'a> {
     }
 
     /// Записывает всё, что поменялось, — разом.
-    fn commit(&mut self) -> Res<Change> {
+    pub(crate) fn commit(&mut self) -> Res<Change> {
         let steps: Vec<Step> = std::mem::take(&mut self.steps).into_iter().filter(|s| s.before != s.after).collect();
         self.st.write(steps.iter().map(|s| event(&s.kind, &s.id, s.after.clone())).collect()).map_err(text)?;
         Ok(Change { steps, line: None })
@@ -297,7 +317,7 @@ impl<'a> Desk<'a> {
         Ok(None)
     }
 
-    fn make_top(&mut self, day: Date, id: &str) -> Res<bool> {
+    pub(crate) fn make_top(&mut self, day: Date, id: &str) -> Res<bool> {
         let Some(n) = self.free_slot(day)? else { return Ok(false) };
         self.set(TOP, &top_id(day, n), &Top { line: id.into(), rest: Rest::new() })?;
         Ok(true)
@@ -334,6 +354,11 @@ impl<'a> Desk<'a> {
         Ok(order::between(above, below))
     }
 
+    /// Метки в том написании, в каком они уже есть.
+    fn tags(&self, names: &[String]) -> Res<Vec<String>> {
+        Ok(if names.is_empty() { Vec::new() } else { tags::tidy(names, &self.book().tags()?) })
+    }
+
     /// Новая строка. Пустая не записывается.
     pub fn add(&mut self, new: NewLine) -> Res<Change> {
         let repeats = new.repeat.is_some();
@@ -342,7 +367,7 @@ impl<'a> Desk<'a> {
     }
 
     /// Возвращает номер строки: у повтора он — за первый день.
-    fn put_new(&mut self, new: NewLine) -> Res<String> {
+    pub(crate) fn put_new(&mut self, new: NewLine) -> Res<String> {
         let words = tidy(&new.text);
         if words.is_empty() {
             return Ok(new.id);
@@ -362,7 +387,8 @@ impl<'a> Desk<'a> {
             None => None,
         };
         let order = self.order_at(new.day, before.as_deref(), &new.id)?;
-        self.set(ITEM, &new.id, &Item { kind: new.kind, text: words, ink: new.ink, ..Item::default() })?;
+        let tags = self.tags(&new.tags)?;
+        self.set(ITEM, &new.id, &Item { kind: new.kind, text: words, ink: new.ink, tags, ..Item::default() })?;
         self.set(PLACE, &new.id, &Place { day: new.day, order, ..Place::default() })?;
         let note = Some(new.note).filter(|n| !n.trim().is_empty());
         self.patch(&new.id, &Patch { time: Some(new.time), zone: Some(new.zone), dur: Some(new.dur), until: Some(new.until), note, remind: new.remind.map(Some), ..Patch::default() })?;
@@ -377,6 +403,13 @@ impl<'a> Desk<'a> {
 
     /// Строку дописали: понятое — дата, время, повтор — становится полями дела. Всё это одно действие.
     pub fn write(&mut self, w: Written, colours: &mut Colours) -> Res<(Change, Wrote)> {
+        let was = w.id.clone();
+        let (id, wrote) = self.put_written(w, colours)?;
+        Ok((Change { line: (id != was).then_some(id), ..self.commit()? }, wrote))
+    }
+
+    /// Возвращает номер строки: у повтора он другой.
+    pub(crate) fn put_written(&mut self, w: Written, colours: &mut Colours) -> Res<(String, Wrote)> {
         let page = match &w.new {
             Some(n) => n.day,
             None => self.page_of(&w.id)?,
@@ -409,6 +442,7 @@ impl<'a> Desk<'a> {
                     repeat: None,
                     note: n.note,
                     remind: n.remind,
+                    tags: n.tags.into_iter().chain(r.tags).collect(),
                 })?;
             }
             None => {
@@ -422,7 +456,9 @@ impl<'a> Desk<'a> {
                         self.take_to(&id, Some(to), order, w.how.was.is_some() && rule.is_none())?;
                     }
                 }
-                let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), note: None, remind: None };
+                // Дописанная метка — ещё одна к тем, что уже есть.
+                let tags = if r.tags.is_empty() { None } else { Some(self.item(&id)?.tags.into_iter().chain(r.tags).collect()) };
+                let p = Patch { text: Some(r.text), ink: Some(ink), kind: r.kind, zone: r.time.map(|_| zone), time: r.time.map(Some), dur: r.dur.map(Some), until: r.until.map(Some), tags, ..Patch::default() };
                 if w.next { self.patch_next(&id, &p)? } else { self.patch(&id, &p)? }
             }
         }
@@ -446,8 +482,7 @@ impl<'a> Desk<'a> {
                 wrote.went = Some(Went { day, said: said.join(", ") });
             }
         }
-        let line = (id != w.id).then_some(id);
-        Ok((Change { line, ..self.commit()? }, wrote))
+        Ok((id, wrote))
     }
 
     /// Меняет поля строки. `next` — у этого дня повтора и у всех следующих.
@@ -456,7 +491,8 @@ impl<'a> Desk<'a> {
         self.commit()
     }
 
-    fn patch(&mut self, id: &str, p: &Patch) -> Res<()> {
+    pub(crate) fn patch(&mut self, id: &str, p: &Patch) -> Res<()> {
+        let p = &self.known(p)?;
         let (mut item, mut place) = (self.item(id)?, self.place(id)?);
         let page = self.book().here(&place).0;
         apply(&mut item, &mut place, p)?;
@@ -478,6 +514,12 @@ impl<'a> Desk<'a> {
         self.only_tasks(id, item.kind, now)
     }
 
+    /// Правка с метками в том написании, в каком они уже есть.
+    fn known(&self, p: &Patch) -> Res<Patch> {
+        let tags = p.tags.as_ref().map(|names| self.tags(names)).transpose()?;
+        Ok(Patch { tags, ..p.clone() })
+    }
+
     /// Отмечают и выбирают главным только дело.
     fn only_tasks(&mut self, id: &str, kind: Kind, page: Option<Date>) -> Res<()> {
         if kind != Kind::Task {
@@ -492,17 +534,18 @@ impl<'a> Desk<'a> {
     /// Меняет этот день повтора и все следующие.
     fn patch_next(&mut self, id: &str, p: &Patch) -> Res<()> {
         let Some((series, day)) = split_day(id) else { return self.patch(id, p) };
+        let p = &self.known(p)?;
         let (mut item, mut place) = (self.item(id)?, self.place(id)?);
         let page = self.book().here(&place).0;
         apply(&mut item, &mut place, p)?;
-        if p.text.is_some() || p.kind.is_some() || p.ink.is_some() {
+        if p.text.is_some() || p.kind.is_some() || p.ink.is_some() || p.tags.is_some() {
             for key in self.since(ITEM, series, day)? {
                 if let Some(mut item) = self.get::<Item>(ITEM, &key)? {
                     apply(&mut item, &mut Place::default(), p)?;
                     self.set(ITEM, &key, &item)?;
                 }
             }
-            self.follow(ITEM, id, &["text", "kind", "ink"], &[p.text.is_some(), p.kind.is_some(), p.ink.is_some()])?;
+            self.follow(ITEM, id, &["text", "kind", "ink", "tags"], &[p.text.is_some(), p.kind.is_some(), p.ink.is_some(), p.tags.is_some()])?;
         }
         if p.kind.is_some() || p.time.is_some() || p.zone.is_some() || p.dur.is_some() || p.until.is_some() {
             // Конец события у каждого дня свой, а длится оно одинаково.
@@ -597,6 +640,8 @@ impl<'a> Desk<'a> {
             // Сделанное остаётся на своей странице, даже если повтор начинается позже.
             let line = day_id(id, if marked { day } else { first });
             self.carry(id, &line, &[MARK])?;
+            // Подпункты остались под номером серии — они теперь её, а отметки на них — этого дня.
+            self.carry_under(id, &line, &[TICK])?;
             for (key, v) in self.book().range(TRACE, &format!("{id}/"), &format!("{id}0"))? {
                 let Ok(trace) = serde_json::from_value::<Trace>(v) else { continue };
                 self.unset(TRACE, &key)?;
@@ -630,6 +675,7 @@ impl<'a> Desk<'a> {
             }
         }
         self.carry(id, to, &[ITEM, NOTE, REMIND, MARK])?;
+        self.carry_under(id, to, &[SUB, TICK])?;
         self.unset(PLACE, id)?;
         for key in &tops {
             self.unset(TOP, key)?;
@@ -650,8 +696,143 @@ impl<'a> Desk<'a> {
         Ok(())
     }
 
+    /// То же с записями подпунктов: `from/…` → `to/…`.
+    fn carry_under(&mut self, from: &str, to: &str, kinds: &[&str]) -> Res<()> {
+        for kind in kinds {
+            for (key, v) in self.book().under(kind, from)? {
+                let Some((of, n)) = split_sub(&key) else { continue };
+                if of == from {
+                    self.unset(kind, &key)?;
+                    self.put(kind, &sub_id(to, n), Some(v))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Серия стала начинаться раньше — с `first`: текст, заметка, напоминания и подпункты, какими они были с `day`, действуют
+    /// теперь с него.
+    fn sooner(&mut self, series: &str, first: Date, day: Date) -> Res<()> {
+        let between = |of: &str| split_since(of).is_some_and(|(_, d)| first < d && d <= day);
+        for kind in [ITEM, NOTE, REMIND] {
+            let now = self.book().version(kind, series, day)?;
+            for (key, _) in self.book().under(kind, series)?.into_iter().filter(|(key, _)| between(key)) {
+                self.unset(kind, &key)?;
+            }
+            if now != self.book().version(kind, series, first)? {
+                self.put(kind, &since_id(series, first), now)?;
+            }
+        }
+        let now = self.book().subs_since(series, Some(day))?;
+        for (key, _) in self.book().under(SUB, series)?.into_iter().filter(|(key, _)| split_sub(key).is_some_and(|(of, _)| between(of))) {
+            self.unset(SUB, &key)?;
+        }
+        let was = self.book().subs_since(series, Some(first))?;
+        for n in now.keys().chain(was.keys()).filter(|n| now.get(*n) != was.get(*n)) {
+            let sub = now.get(n).cloned().unwrap_or(Sub { off: true, ..Sub::default() });
+            self.set(SUB, &sub_id(&since_id(series, first), n), &sub)?;
+        }
+        Ok(())
+    }
+
+    /// Меняет подпункт `n`. `next` — у этого дня повтора и у всех следующих; отметка — всегда у одного дня.
+    pub fn sub(&mut self, id: &str, n: &str, edit: &SubEdit, next: bool) -> Res<Change> {
+        self.put_sub(id, n, edit, next)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_sub(&mut self, id: &str, n: &str, edit: &SubEdit, next: bool) -> Res<()> {
+        self.place(id)?;
+        if n.is_empty() || n.len() > 16 || !n.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("неверный номер подпункта".into());
+        }
+        let words = match edit {
+            SubEdit::Text(words) => tidy(words).chars().take(MAX_SUB).collect(),
+            _ => String::new(),
+        };
+        match edit {
+            SubEdit::Done(true) => self.set(TICK, &sub_id(id, n), &Tick { day: self.clock.today(), at: self.clock.stamp(), rest: Rest::new() }),
+            SubEdit::Done(false) => self.unset(TICK, &sub_id(id, n)),
+            SubEdit::Text(_) if !words.is_empty() => self.write_sub(id, n, words, next),
+            // Стёрли весь текст — подпункта больше нет.
+            _ => self.drop_sub(id, n, next),
+        }
+    }
+
+    fn write_sub(&mut self, id: &str, n: &str, words: String, next: bool) -> Res<()> {
+        let all = self.book().subs(id)?;
+        let Some(now) = all.get(n) else {
+            if all.len() >= MAX_SUBS {
+                return Err(format!("Подпунктов у одного дела — не больше {MAX_SUBS}"));
+            }
+            let order = order::between(all.values().filter_map(|s| s.order.as_deref()).max(), None);
+            let key = match split_day(id).filter(|_| next) {
+                Some((series, day)) => self.sub_from(series, day, n)?,
+                None => sub_id(id, n),
+            };
+            return self.set(SUB, &key, &Sub { text: Some(words), order: Some(order), ..Sub::default() });
+        };
+        let mine = sub_id(id, n);
+        let Some((base, (series, day))) = self.sub_of_series(id, n)? else {
+            return self.set(SUB, &mine, &Sub { text: Some(words), ..now.clone() });
+        };
+        if next {
+            for key in self.subs_from(series, day, n)? {
+                let sub = self.get::<Sub>(SUB, &key)?.unwrap_or_else(|| base.clone());
+                self.set(SUB, &key, &Sub { text: Some(words.clone()), ..sub })?;
+            }
+        }
+        // Своё у этого дня — только если отличается от серии.
+        let own = Sub { text: Some(words).filter(|w| !next && base.text.as_ref() != Some(w)), ..self.get::<Sub>(SUB, &mine)?.unwrap_or_default() };
+        if own == Sub::default() { self.unset(SUB, &mine) } else { self.set(SUB, &mine, &own) }
+    }
+
+    fn drop_sub(&mut self, id: &str, n: &str, next: bool) -> Res<()> {
+        let mine = sub_id(id, n);
+        self.unset(TICK, &mine)?;
+        let Some((_, (series, day))) = self.sub_of_series(id, n)? else { return self.unset(SUB, &mine) };
+        let off = Sub { off: true, ..Sub::default() };
+        if !next {
+            return self.set(SUB, &mine, &off);
+        }
+        self.unset(SUB, &mine)?;
+        for key in self.subs_from(series, day, n)? {
+            self.unset(SUB, &key)?;
+        }
+        // Подпункт был и раньше — с этого дня его нет.
+        if self.book().sub_since(series, day, n)?.is_some() {
+            self.set(SUB, &self.sub_from(series, day, n)?, &off)?;
+        }
+        Ok(())
+    }
+
+    /// Подпункт строки, который есть у всей серии, и сама серия с днём; `None` — он только у этой строки.
+    fn sub_of_series<'b>(&self, id: &'b str, n: &str) -> Res<Option<(Sub, (&'b str, Date))>> {
+        let Some((series, day)) = split_day(id) else { return Ok(None) };
+        Ok(self.book().sub_since(series, day, n)?.map(|sub| (sub, (series, day))))
+    }
+
+    /// Номер записи подпункта, которая действует с этого дня; с первого дня серии — общая.
+    fn sub_from(&self, series: &str, day: Date, n: &str) -> Res<String> {
+        Ok(if day <= self.series(series)?.start() { sub_id(series, n) } else { sub_id(&since_id(series, day), n) })
+    }
+
+    /// Она и все более поздние записи этого подпункта.
+    fn subs_from(&self, series: &str, day: Date, n: &str) -> Res<Vec<String>> {
+        let here = self.sub_from(series, day, n)?;
+        let later = |key: &str| split_sub(key).is_some_and(|(of, x)| x == n && split_since(of).is_some_and(|(_, d)| d >= day));
+        let mut out: Vec<String> = self.book().under(SUB, series)?.into_iter().map(|(key, _)| key).filter(|key| *key != here && later(key)).collect();
+        out.insert(0, here);
+        Ok(out)
+    }
+
     /// Отмечает дело (`None` — снимает отметку).
     pub fn mark(&mut self, id: &str, state: Option<State>) -> Res<Change> {
+        self.put_mark(id, state)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_mark(&mut self, id: &str, state: Option<State>) -> Res<()> {
         self.place(id)?;
         if self.item(id)?.kind != Kind::Task {
             return Err("Отмечают только дела".into());
@@ -659,11 +840,10 @@ impl<'a> Desk<'a> {
         match state {
             Some(state) => {
                 let mark = Mark { state, day: self.clock.today(), at: self.clock.stamp(), rest: Rest::new() };
-                self.set(MARK, id, &mark)?;
+                self.set(MARK, id, &mark)
             }
-            None => self.unset(MARK, id)?,
+            None => self.unset(MARK, id),
         }
-        self.commit()
     }
 
     /// Делает дело главным или обычным.
@@ -682,6 +862,11 @@ impl<'a> Desk<'a> {
     /// Ставит строки на день `day` (`None` — «Когда-нибудь»). С прошлых страниц и с сегодняшней остаётся след. Перед
     /// другой строкой ([`Spot::Before`]) ставят одну.
     pub fn send(&mut self, ids: &[String], day: Option<Date>, spot: &Spot) -> Res<Change> {
+        self.put_sent(ids, day, spot)?;
+        self.commit()
+    }
+
+    pub(crate) fn put_sent(&mut self, ids: &[String], day: Option<Date>, spot: &Spot) -> Res<()> {
         let mut last: Option<String> = None;
         for id in ids {
             let place = self.place(id)?;
@@ -697,7 +882,7 @@ impl<'a> Desk<'a> {
             self.take_to(id, day, order.clone(), true)?;
             last = Some(order);
         }
-        self.commit()
+        Ok(())
     }
 
     /// Переносит одну строку; `trace` — оставить ли след на старой странице.
@@ -781,6 +966,9 @@ impl<'a> Desk<'a> {
             self.set(REPEAT, &since_id(series, day), &Repeat { rule: Rule::Never, ..was.clone() })?;
         }
         self.set(REPEAT, &since_id(series, first), &Repeat { rule, ..was })?;
+        if first < day {
+            self.sooner(series, first, day)?;
+        }
         let line = day_id(series, first);
         let trace = page.filter(|_| self.get::<Mark>(MARK, id).is_ok_and(|m| m.is_none()));
         self.shift(id, &line)?;
@@ -828,6 +1016,15 @@ impl<'a> Desk<'a> {
         self.commit()
     }
 
+    /// С какого часа и по какой идёт шкала «По часам»: 8–22, если не выбирали. Ранние и поздние дела её раздвигают.
+    pub fn set_hours(&mut self, from: u8, to: u8) -> Res<Change> {
+        if to > 24 || from + 4 > to {
+            return Err("На шкале должно быть хотя бы четыре часа".into());
+        }
+        self.set(SETTING, DAY_HOURS, &[from, to])?;
+        self.commit()
+    }
+
     /// Отменяет действие: возвращает записи, которые с тех пор никто не менял.
     pub fn undo(&mut self, change: &Change) -> Res<Change> {
         for s in change.steps.iter().rev() {
@@ -846,6 +1043,9 @@ fn apply(item: &mut Item, place: &mut Place, p: &Patch) -> Res<()> {
     }
     item.ink = p.ink.unwrap_or(item.ink);
     item.kind = p.kind.unwrap_or(item.kind);
+    if let Some(tags) = &p.tags {
+        item.tags = tags.clone();
+    }
     if item.kind != Kind::Event {
         place.until = None;
     }
@@ -889,7 +1089,7 @@ fn event(kind: &str, id: &str, after: Option<Value>) -> EventBody {
 }
 
 /// Текст строки: без переводов строки и лишних пробелов по краям.
-fn tidy(s: &str) -> String {
+pub(crate) fn tidy(s: &str) -> String {
     let one: String = s.chars().map(|c| if c.is_control() || c == '\u{2028}' || c == '\u{2029}' { ' ' } else { c }).collect();
     one.trim().chars().take(MAX_TEXT).collect()
 }

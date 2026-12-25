@@ -1,6 +1,6 @@
 // Страница дня для демо в браузере: то же, что делает ядро (`doska_core::book` и `edit`), но в памяти и проще — для
 // разработки экранов без Tauri. Настоящие правила — в ядре; расхождение — ошибка здесь.
-import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Page, Patch, Reading, Spot, Written } from './api';
+import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Written } from './api';
 import { add, clock as short, dayMonth, daysIn, diff, make, parts, toMin, weekday, whenText, type Day } from './dates';
 import { demoRead } from './demoRead';
 import { ruleText, type Rule } from './repeat';
@@ -9,16 +9,16 @@ type Item = Line & { order: number; gone?: number };
 type Trace = { line: string; day: Day; time: string | null; order: number };
 /** Серия повторов: правила по дням, с которых они действуют; `null` — дальше серии нет. */
 type Series = { id: string; base: Item; rules: [Day, Rule | null][] };
-type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null };
+export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean };
 
 // `?now=2026-12-24T23:59:50` — открыть в другое время: посмотреть полночь или чужой день. Часы идут как обычно.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('now');
 const shift = asked ? new Date(asked).getTime() - Date.now() : 0;
 const clock = () => new Date(Date.now() + shift);
 let start = 0;
-/** За сколько минут напоминать о деле со временем. */
-export const common = { before: [0] };
-const today = (): Day => {
+/** За сколько минут напоминать о деле со временем; часы шкалы. */
+export const common = { before: [0], hours: [8, 22] as [number, number] };
+export const today = (): Day => {
   const d = clock();
   const day = make(d.getFullYear(), d.getMonth() + 1, d.getDate());
   return d.getHours() < start ? add(day, -1) : day;
@@ -43,6 +43,7 @@ const row = (d: number | null, text: string, more: Partial<Item> = {}): Item => 
   moved: null,
   note: '',
   tags: [],
+  subs: [],
   repeat: null,
   remind: null,
   order: n,
@@ -50,6 +51,33 @@ const row = (d: number | null, text: string, more: Partial<Item> = {}): Item => 
 });
 const work = { ink: 'work' as const };
 const done = { state: 'done' as const };
+/** Подпункты: «+» впереди — сделан. */
+const subs = (...list: string[]) => ({ subs: list.map((t, i) => ({ id: (i + 1).toString(16), text: t.replace('+', ''), done: t.startsWith('+') })) });
+
+export const TRIP: Pack = {
+  id: 'trip',
+  name: 'Командировка',
+  ink: 'work',
+  event: 'Командировка',
+  lines: [
+    { text: 'Купить билеты', from: 'first', shift: -3 },
+    { text: 'Собрать вещи', from: 'first', shift: -1 },
+    { text: 'Отчёт по командировке', from: 'last', shift: 1 },
+  ],
+  long: true,
+};
+const GUESTS: Pack = {
+  id: '00000000000000f1',
+  name: 'Гости',
+  ink: 'own',
+  event: null,
+  lines: [
+    { text: 'Купить продукты #дом', from: 'first', shift: -1 },
+    { text: 'Убрать квартиру', from: 'first', shift: -1 },
+    { text: 'в 17:00 поставить пирог', from: 'first', shift: 0 },
+  ],
+  long: false,
+};
 
 /** Выдуманные записи: прошлые дни, сегодня и неделя вперёд. */
 const sample = (): Item[] => [
@@ -59,11 +87,11 @@ const sample = (): Item[] => [
   row(-2, 'Отправить чертежи монтажникам', { ...work, ...done }),
   row(-2, 'Забрать куртку из химчистки', { ...done, time: '19:00' }),
   row(-1, 'Созвон с подрядчиком', { ...work, ...done, time: '14:00', dur: 30 }),
-  row(-1, 'Проверить смету', { ...work, ...done }),
+  row(-1, 'Проверить смету', { ...work, ...done, tags: ['объект', 'бухгалтерия'] }),
   row(-1, 'Заказать пропуск на объект', work),
   row(-1, 'Оплатить интернет'),
   row(-1, 'Позвонить в автосервис'),
-  row(0, 'Отправить акты заказчику', { ...work, top: 1 }),
+  row(0, 'Отправить акты заказчику', { ...work, top: 1, tags: ['объект'], ...subs('+Подписать', 'Отсканировать', 'Отправить письмом') }),
   row(0, 'Выбрать подарки', { top: 2 }),
   row(0, 'Созвон с монтажниками', { ...work, ...done, time: '09:30', dur: 30 }),
   row(0, 'Согласовать спецификацию', { ...work, ...done }),
@@ -76,13 +104,13 @@ const sample = (): Item[] => [
   row(1, 'Купить билеты', work),
   row(1, 'Созвон по срокам', { ...work, time: '15:00', dur: 30 }),
   row(1, 'Каток', { time: '19:00', dur: 120 }),
-  row(2, 'Продукты на праздник', { time: '12:00' }),
+  row(2, 'Продукты на праздник', { time: '12:00', tags: ['дом'] }),
   row(3, 'Собрать вещи в поездку', work),
   row(4, 'Командировка в Екатеринбург', { ...work, kind: 'event', until: day(6) }),
   row(4, 'Поезд', { ...work, kind: 'event', time: '07:10' }),
   row(5, 'Созвон с Москвой', { ...work, time: '12:00', dur: 60, zoned: { day: day(5), time: '10:00', zone: 'Europe/Moscow' } }),
   row(null, 'Разобрать фотографии за год'),
-  row(null, 'Починить велосипед'),
+  row(null, 'Починить велосипед', { tags: ['дом'] }),
   row(null, 'Навести порядок в шаблонах писем', work),
 ];
 
@@ -91,7 +119,7 @@ const weekly = (d: number, text: string, more: Partial<Item>): Series => {
   return { id: base.id, base, rules: [[day(d), { every: 'week', days: [weekday(day(d)) + 1] }]] };
 };
 
-let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null };
+let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null, sets: [TRIP, GUESTS], tripOff: false };
 S.traces[0].line = S.items[7].id;
 
 /* ---------- Повторы: строки появляются, когда на их день посмотрели ---------- */
@@ -130,7 +158,7 @@ function grow(d: Day) {
     const id = `${s.id}@${d}`;
     if (!rule || !hits(rule, from, d, s.id) || S.items.some((i) => i.id === id)) continue;
     const until = s.base.until && s.base.day ? add(d, diff(s.base.day, s.base.until)) : null;
-    S.items.push({ ...s.base, id, day: d, until, state: null, top: 0, repeat: { rule, label: ruleText(rule), day: d } });
+    S.items.push({ ...s.base, id, day: d, until, state: null, top: 0, subs: s.base.subs.map((x) => ({ ...x, done: false })), repeat: { rule, label: ruleText(rule), day: d } });
   }
 }
 const seriesOf = (id: string) => (id.includes('@') ? S.series.find((s) => s.id === id.split('@')[0]) : undefined);
@@ -162,7 +190,7 @@ function repeat(id: string, rule: Rule | null): string {
 const history: { n: number; session: string | null; was: State }[] = [];
 let count = 0;
 /** Меняет записи и запоминает, как было: сохранения одной строки подряд — одно действие. */
-function act(session: string | null, f: () => void | Partial<Done>): Promise<Done> {
+export function act(session: string | null, f: () => void | Partial<Done>): Promise<Done> {
   const was = S;
   S = { ...S, items: S.items.map((i) => ({ ...i })), series: S.series.map((s) => ({ ...s, base: { ...s.base } })), traces: [...S.traces] };
   let more: void | Partial<Done>;
@@ -177,7 +205,8 @@ function act(session: string | null, f: () => void | Partial<Done>): Promise<Don
   return Promise.resolve({ undo: history[history.length - 1].n, line: null, went: null, full: false, ...more });
 }
 
-const live = () => S.items.filter((i) => !i.gone);
+export const live = () => S.items.filter((i) => !i.gone);
+export const state = () => S;
 const get = (id: string) => {
   const it = S.items.find((i) => i.id === id);
   if (!it) throw 'Этой строки уже нет';
@@ -194,7 +223,7 @@ function page(d: Day | null): Page {
   if (d) grow(d);
   const traces = S.traces
     .filter((t) => t.day === d)
-    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', order: t.order })));
+    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], order: t.order })));
   const all = [...live().filter((i) => covers(i, d)), ...traces].sort(byOrder);
   const spans = all.filter((i) => i.until);
   const top = all.filter((i) => i.top && !i.until).sort((a, b) => a.top - b.top);
@@ -215,6 +244,7 @@ function orderAt(d: Day | null, before: string | null, id: string): number {
 
 /** Меняет поля строки; `next` — у этого дня повтора и у всех следующих. */
 function change(id: string, p: Patch, next = false) {
+  if (p.tags) p = { ...p, tags: cleanTags(p.tags) };
   const s = next ? seriesOf(id) : undefined;
   if (s) {
     const from = get(id).repeat!.day;
@@ -233,6 +263,19 @@ function change(id: string, p: Patch, next = false) {
   // Пояса в демо не пересчитываются: время показывается как записано.
   if (zone !== undefined || p.time !== undefined) it.zoned = it.time && (zone ?? null) ? { day: it.day, time: it.time, zone: zone! } : zone === undefined && it.zoned && it.time ? { ...it.zoned, time: it.time } : null;
 }
+
+/** Метка в том написании, в каком она уже есть. */
+const key = (t: string) => t.toLowerCase().replace(/ё/g, 'е');
+const known = (): Tag[] => {
+  const n = new Map<string, Tag>();
+  for (const t of live().flatMap((i) => i.tags)) n.set(key(t), { name: n.get(key(t))?.name ?? t, n: (n.get(key(t))?.n ?? 0) + 1 });
+  return [...n.values()].sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1));
+};
+const cleanTags = (list: string[]) => {
+  const all = known();
+  const names = list.map((t) => t.replace(/^[#\s]+/, '').trim().replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_-]/gu, '')).filter(Boolean);
+  return [...new Map(names.map((t) => [key(t), all.find((k) => key(k.name) === key(t))?.name ?? t])).values()];
+};
 
 const nextAfter = (d: Day | null, id: string) => {
   const list = page(d).rest;
@@ -264,7 +307,7 @@ const now = (): Now => {
   const left = d.getTime();
   const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (d.getHours() < start ? 0 : 1), start).getTime() - left;
   const old = leftovers();
-  return { day: today(), time: `${two(d.getHours())}:${two(d.getMinutes())}`, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, start, next: Math.max(1, Math.round(next / 1000)), left: old.length, yesterday: old.every((l) => l.day === add(today(), -1)), before: common.before };
+  return { day: today(), time: `${two(d.getHours())}:${two(d.getMinutes())}`, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, start, next: Math.max(1, Math.round(next / 1000)), left: old.length, yesterday: old.every((l) => l.day === add(today(), -1)), before: common.before, hours: common.hours };
 };
 
 const leftovers = (): Line[] =>
@@ -306,7 +349,8 @@ export const demoBook = {
       const ink = r.ink ?? w.how.pen;
       if (w.new) S.items.push(row(null, r.text, { id: w.id, day: page, ink: w.new.ink, kind: w.new.kind, time: w.new.time ?? null, dur: w.new.dur ?? null, top: w.new.top && page ? free(page) : 0, order: w.new.after ? orderAt(page, nextAfter(page, w.new.after), w.id) : lastOrder() }));
       if (r.day && r.day !== page && !r.repeat) send([w.id], r.day, 'end', w.how.was !== null);
-      change(w.id, { text: r.text, ink, ...(r.kind && { kind: r.kind }), ...(r.time && { time: r.time, zone: null }), ...(r.dur && { dur: r.dur }) }, w.next);
+      const tags = r.tags.length ? { tags: [...get(w.id).tags, ...r.tags] } : {};
+      change(w.id, { text: r.text, ink, ...(r.kind && { kind: r.kind }), ...(r.time && { time: r.time, zone: null }), ...(r.dur && { dur: r.dur }), ...tags }, w.next);
       const line = r.repeat ? repeat(w.id, r.repeat) : null;
       const it = get(line ?? w.id);
       if (r.top && it.day) it.top = free(it.day);
@@ -319,6 +363,16 @@ export const demoBook = {
     }),
   lineRepeat: (id: string, rule: Rule | null, session: string | null) => act(session, () => ({ line: repeat(id, rule) })),
   lineMark: (id: string, mark: Mark | null, session: string | null) => act(session, () => void (get(id).state = mark)),
+  lineSub: (id: string, n: string, edit: SubEdit, next: boolean, session: string | null) =>
+    act(session, () => {
+      const s = next && !(typeof edit === 'object' && 'done' in edit) ? seriesOf(id) : undefined;
+      for (const it of s ? [...following(s, get(id).repeat!.day), s.base] : [get(id)]) {
+        const has = it.subs.some((x) => x.id === n);
+        if (edit === 'gone' || ('text' in edit && !edit.text.trim())) it.subs = it.subs.filter((x) => x.id !== n);
+        else if (!has && 'text' in edit) it.subs = [...it.subs, { id: n, text: edit.text.trim(), done: false }];
+        else it.subs = it.subs.map((x) => (x.id === n ? { ...x, ...edit } : x));
+      }
+    }),
   lineStar: (id: string, on: boolean, session: string | null) =>
     act(session, () => {
       const it = get(id);
@@ -357,6 +411,8 @@ export const demoBook = {
   },
   deleted: async (): Promise<Deleted[]> => S.items.filter((i) => i.gone).map((i) => ({ id: i.id, text: i.text, ink: i.ink, day: i.day, repeat: null, at: Math.floor(i.gone! / 1000) })),
   dayStart: (hour: number) => act(null, () => void (start = hour)),
+  dayHours: (from: number, to: number) => act(null, () => void (common.hours = [from, to])),
+  tags: async () => known(),
 };
 
 /** Сколько строк в демо — для «О приложении». */

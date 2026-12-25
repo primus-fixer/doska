@@ -18,7 +18,8 @@ const hour = (h: string, part?: string) => {
 };
 const PART = '(?:\\s+(утра|дня|вечера|ночи))?';
 
-const stem = (w: string) => {
+/** Основа слова: «смету» и «смета» — одно и то же. */
+export const stem = (w: string) => {
   const s = w.toLowerCase().replace(/ё/g, 'е');
   const cut = s.replace(s.length > 4 ? /(?:ями|ами|ого|его|ому|ему|ах|ях|ам|ям|ом|ем|ой|ей|ов|ев|ий|ый|ая|ое|ее|ые|ие|ую|ия|ию|ии|[аяоеыиуюьй])$/ : /[аяоеыиуюьй]$/, '');
   return cut.length < 3 ? s : cut;
@@ -35,7 +36,7 @@ function guess(text: string): { ink: Ink; word: string } | null {
 
 export function demoRead(source: string, today: Day, how: Reading): Read {
   const skip = how.was === null ? how.skip : [...how.skip, ...demoRead(how.was, today, { ...how, was: null }).parts.flatMap((p) => p.words)];
-  const out: Read = { text: '', day: null, until: null, time: null, zone: null, dur: null, repeat: null, kind: null, ink: null, top: false, parts: [] };
+  const out: Read = { text: '', day: null, until: null, time: null, zone: null, dur: null, repeat: null, kind: null, ink: null, top: false, tags: [], parts: [] };
   let rest = source;
   /** Ищет слова и, если они не оставлены текстом, забирает их из строки. */
   const take = (what: Part['what'], re: RegExp, use: (m: RegExpExecArray) => string | null) => {
@@ -96,6 +97,13 @@ export function demoRead(source: string, today: Day, how: Reading): Read {
       take('day', rx(`(\\d{1,2})\\s+(${MONTHS.join('|')})`), (m) => date(Number(m[1]), MONTHS.indexOf(m[2].toLowerCase()) + 1)) ||
       take('day', rx('во?\\s+([\\p{L}]+)'), (m) => (index(WD, m[1]) < 0 ? null : on(add(today, (index(WD, m[1]) - weekday(today) + 7) % 7 || 7))));
 
+  // Метки: «#объект»; «#личное» и «#работа» — чем написано.
+  rest = rest.replace(/(?<![\p{L}\p{N}])#(?!(?:личное|работа|рабочее)(?![\p{L}\p{N}_-]))((?=\S*\p{L})[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)/giu, (word: string, name: string) => {
+    if (skip.includes(word.toLowerCase())) return word;
+    out.tags.push(name);
+    out.parts.push({ what: 'tag', label: word, words: [word.toLowerCase()] });
+    return ' ';
+  });
   for (const [ink, label, words] of [
     ['work', 'рабочее', '#работа|#рабочее|по\\s+работе|^\\s*рабочее(?!\\s+мест)|рабочее\\s*$'],
     ['own', 'личное', '#личное|по\\s+личному|^\\s*личное(?!\\s+дел)|личное\\s*$'],
@@ -111,7 +119,7 @@ export function demoRead(source: string, today: Day, how: Reading): Read {
     out.ink = hint.ink;
     out.parts.push({ what: 'ink', label, words: [`цвет ${label}`], why: hint.word });
   }
-  const order: Part['what'][] = ['day', 'repeat', 'time', 'dur', 'zone', 'kind', 'ink', 'top'];
+  const order: Part['what'][] = ['day', 'repeat', 'time', 'dur', 'zone', 'kind', 'ink', 'top', 'tag'];
   out.parts.sort((a, b) => order.indexOf(a.what) - order.indexOf(b.what));
   return out;
 }

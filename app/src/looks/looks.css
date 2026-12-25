@@ -3,6 +3,7 @@
 /* ---------- Ежедневник ---------- */
 
 .look-paper {
+  --page-mark-bg: var(--page-glow);
   --page-star: var(--page-red);
   --page-halo: var(--page-red);
   --page-cell: color-mix(in srgb, var(--page-margin) 74%, var(--page-ink3));
@@ -152,6 +153,7 @@
 /* Зерно мела — маска. Картинка внутри файла: маскам нужен тот же источник, что у страницы. */
 .look-board {
   --grain: url(./grain.png);
+  --page-mark-bg: color-mix(in srgb, var(--page-glow) 34%, transparent);
   --page-star: var(--page-glow);
   --page-halo: var(--page-glow);
   --page-cell: var(--page-margin);
@@ -199,7 +201,7 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .blank span),
+[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .blank span, .set, .found, .searchbox > .chips),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
@@ -294,6 +296,31 @@
 [data-byhand] .date.range {
   font-size: calc(35px * var(--page-k));
   letter-spacing: 0;
+}
+
+/* Рамка набора и поле поиска — от руки. */
+[data-byhand] .page :is(.set, .search-field) {
+  border: 2px solid color-mix(in srgb, var(--ink) 46%, transparent);
+  border-radius: 16px 12px 17px 11px / 12px 16px 11px 17px;
+  background: none;
+}
+
+[data-byhand] .page .set-head .sec {
+  font-size: calc(23px * var(--page-k));
+}
+
+/* Росчерк последней цифры выходит за край строки — маске нужен запас. */
+[data-byhand] .page .found {
+  margin-right: -6px;
+  padding-right: 6px;
+}
+
+[data-byhand] .page .search-field input {
+  font-size: calc(24px * var(--page-k));
+}
+
+[data-byhand] .entry.flash::before {
+  opacity: 0.4;
 }
 
 /* Полоска «Вчера осталось» — рамка от руки. */
@@ -465,7 +492,7 @@
   --lh: calc(21px * var(--page-lz, 1));
 }
 
-.look-plain :is(.txt, .left .t, .hand) {
+.look-plain :is(.txt, .left .t, .set .t, .fline .t, .hand) {
   color: var(--ink);
 }
 
@@ -477,7 +504,8 @@
   font-weight: 600;
 }
 
-.look-plain :is(.is-done, .is-dropped, .gone) .t {
+.look-plain :is(.is-done, .is-dropped, .gone) .t,
+.look-plain .sub.is-done textarea {
   color: var(--ink3);
 }
 

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import winreg
@@ -185,7 +186,7 @@ def bigger(width, height):
     time.sleep(2)
 
 
-KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57}
+KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57, "z": 0x5A, "/": 0xBF}
 
 
 def press(*names):
@@ -448,6 +449,31 @@ def main(setup):
     check("главное окно перечитало страницу само", until(lambda: "каток" in app.main.locator(".leaf .rows").first.inner_text(), 5), app.main.locator(".leaf .rows").first.inner_text())
     until(lambda: not visible("Новое дело"), 5)
 
+    step("Поиск и наборы")
+    press("/")
+    check("«/» открывает поиск", until(lambda: where() == "Поиск", 4), where())
+    type_("cjpdjy")
+    line = app.main.locator(".fline .t").first
+    check("нашлось, хотя раскладка не та", until(lambda: line.inner_text() == "созвон", 6), app.main.locator(".searchbox").inner_text())
+    shot("02-поиск")
+    press("enter")
+    check("Enter открывает его страницу и подсвечивает строку", until(lambda: app.main.locator(".entry.flash .t").first.inner_text() == "созвон", 5), app.main.locator(".date").first.inner_text())
+    app.main.locator(".navitem", has_text="Когда-нибудь").click()
+    app.main.locator(".seg button", has_text="Наборы").click()
+    app.main.locator(".set .btn", has_text="Поставить").first.click()
+    app.main.locator(".sheet [aria-label='Следующий месяц']").click()
+    for n in (12, 14):
+        app.main.locator(".sheet .md:not(.other)").nth(n - 1).click()
+    plan = lambda: app.main.locator(".setplan").inner_text().replace("\xa0", " ")  # noqa: E731
+    check("видно, что куда встанет", until(lambda: "12–14 янв" in plan() and "пт, 15 янв" in plan(), 5), plan())
+    shot("02-набор")
+    app.main.locator(".sheet .btn.primary").click()
+    week = lambda: app.main.locator(".weekpage").inner_text()  # noqa: E731
+    check("набор поставлен, открыта его неделя", until(lambda: "Командировка" in week() and "Отчёт по командировке" in week(), 6))
+    press("ctrl", "z")
+    check("Ctrl+Z убирает его целиком", until(lambda: "омандировк" not in week(), 6), week())
+    press("t")
+
     step("Уведомления")
     app.call("reminder_test", secs=2)
     test = until(lambda: toasts().get("test"), 12)
@@ -509,8 +535,44 @@ def main(setup):
     app.kill()
     app.start()
     check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
+
+    step("Claude")
+    check("пока выключен — отказ словами", "включите его" in claude(app, "day_pages").get("error", ""), claude(app, "day_pages"))
+    app.call("claude_set", on=True, write=True)
+    r = claude(app, "add_line", text="в 21 позвонить бабушке #семья", subs=["Поздравить"])
+    check("записал", r.get("line", {}).get("time") == "21:00", r)
+    app.main.locator(".navitem", has_text="Сегодня").click()
+    row = app.main.locator(".entry .t", has_text="позвонить бабушке")
+    check("видно на странице, и есть «Вернуть»", until(lambda: row.count() == 1 and app.main.locator(".toast-btn").inner_text() == "Вернуть", 6), app.main.locator(".leaf").first.inner_text())
+    shot("08-claude")
+    app.main.locator(".toast-btn").click()
+    check("«Вернуть» убирает", until(lambda: row.count() == 0, 6))
+    app.kill()
+    began = time.time()
+    r = claude(app, "day_pages")
+    check("«Доска» закрыта — запустилась сама и ответила", any(x["id"] == id3 for x in r.get("pages", [{}])[0].get("lines", [])), r)
+    print(f"  ответ — через {time.time() - began:.1f} с")
     app.kill()
     uninstall(app)
+
+
+def claude(app, tool, **args):
+    """Как приложение Claude: запускает посредника и говорит с ним строками JSON через stdio."""
+    ask = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}},
+    ]
+    relay, got = subprocess.Popen([app.exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE), []
+    # Вывод читается до конца, как у приложения Claude. Держит его кто-то ещё — ждать бесполезно.
+    reader = threading.Thread(target=lambda: got.append(relay.communicate("\n".join(json.dumps(x) for x in ask).encode())[0]), daemon=True)
+    reader.start()
+    reader.join(60)
+    if not got:
+        return {"error": "посредник ответил, но его вывод не закрылся" if relay.poll() is not None else "посредник молчит"}
+    result = json.loads(got[0].decode().splitlines()[-1])["result"]
+    text = result["content"][0]["text"]
+    return {"error": text} if result["isError"] else json.loads(text)
 
 
 def iter_values(path):

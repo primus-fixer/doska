@@ -10,16 +10,20 @@
 //! | [`MARK`] | строка | сделано или вычеркнуто, день и точное время отметки |
 //! | [`NOTE`] | строка | заметка к делу |
 //! | [`REMIND`] | строка | за сколько минут напомнить |
+//! | [`SUB`] | строка + `/` + свой номер | подпункт: текст и место |
+//! | [`TICK`] | строка + `/` + номер подпункта | подпункт сделан |
 //! | [`TRACE`] | строка + `/` + страница | дело ушло с этой страницы: остаётся «→ 26 декабря» |
 //! | [`GONE`] | строка | удалено |
 //! | [`TOP`] | страница + `/` + 1–3 | какое дело здесь главное |
 //! | [`REPEAT`] | серия + `/` + день | правило повтора с этого дня: по каким дням, время, длительность, место |
+//! | [`SET`] | свой номер | набор: название, чьё, событие и дела со сдвигом от первого или последнего дня |
 //! | [`SETTING`] | название | общая настройка |
 //!
 //! **Повтор** — одна серия, а не много дел. У строки каждого дня свой постоянный номер — `серия@день`: отмеченная на двух
 //! устройствах, она не двоится. Поля, которые поменяли «только у этого», лежат в записях с её номером, и только они: всё
 //! остальное день берёт у серии. «Это и следующие» — запись с номером `серия/день`: у каждого дня действует та, что
-//! началась последней. Самые первые текст, заметка и напоминания серии лежат под её номером без дня.
+//! началась последней. Самые первые текст, заметка и напоминания серии лежат под её номером без дня. Подпункты — так же:
+//! `серия/номер`, `серия/день/номер`, `серия@день/номер`; отмечают их у каждого дня отдельно.
 //!
 //! Поля, которых эта версия не знает, сохраняются при правке ([`Rest`]): телефон и компьютер обновляются не в один день.
 
@@ -34,10 +38,13 @@ pub const PLACE: &str = "place";
 pub const MARK: &str = "mark";
 pub const NOTE: &str = "note";
 pub const REMIND: &str = "remind";
+pub const SUB: &str = "sub";
+pub const TICK: &str = "tick";
 pub const TRACE: &str = "trace";
 pub const GONE: &str = "gone";
 pub const TOP: &str = "top";
 pub const REPEAT: &str = "repeat";
+pub const SET: &str = "set";
 pub const SETTING: &str = "setting";
 
 /// Поля записи из более новой версии.
@@ -133,6 +140,29 @@ pub struct Remind {
     pub rest: Rest,
 }
 
+/// Подпункт дела. У одного дня повтора — только то, чем он отличается от серии: другой текст или `off` — здесь его нет.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sub {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Место в списке ([`crate::order`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// Подпункт сделан: когда — как у отметки дела.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tick {
+    pub day: Date,
+    pub at: String,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
 /// След: дело ушло с этой страницы. Куда — видно по самому делу ([`Place::day`]): перенесли ещё раз — след ведёт туда,
 /// где оно теперь. `to` — куда ушло тогда.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -221,6 +251,15 @@ pub fn split_since(id: &str) -> Option<(&str, Date)> {
     Some((series, day.parse().ok()?))
 }
 
+/// Номер записи подпункта `n`: у строки, у серии с какого-то дня ([`since_id`]) или у одного дня повтора ([`day_id`]).
+pub fn sub_id(of: &str, n: &str) -> String {
+    format!("{of}/{n}")
+}
+
+pub fn split_sub(id: &str) -> Option<(&str, &str)> {
+    id.rsplit_once('/')
+}
+
 /// Сколько дел на день можно сделать главными.
 pub const TOPS: u8 = 3;
 
@@ -260,6 +299,14 @@ mod tests {
         assert_eq!((day_id("7f3a", day), since_id("7f3a", day)), ("7f3a@2026-12-24".into(), "7f3a/2026-12-24".into()));
         assert_eq!((split_day("7f3a@2026-12-24"), split_since("7f3a/2026-12-24")), (Some(("7f3a", day)), Some(("7f3a", day))));
         assert_eq!((split_day("7f3a"), split_day("7f3a@завтра")), (None, None));
+        let sub = json!({"text": "Подписать", "order": "a0"});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Sub>(sub.clone()).unwrap()).unwrap(), sub);
+        assert_eq!(serde_json::to_value(Sub { off: true, ..Sub::default() }).unwrap(), json!({"off": true}));
+        let tick = json!({"day": "2026-12-24", "at": "2026-12-24T12:40:05+03:00[Europe/Moscow]"});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Tick>(tick.clone()).unwrap()).unwrap(), tick);
+        for of in ["7f3a".into(), day_id("7f3a", day), since_id("7f3a", day)] {
+            assert_eq!(split_sub(&sub_id(&of, "b1")), Some((of.as_str(), "b1")));
+        }
     }
 
     /// Событие на три дня и повтор из него: длительность в днях — у серии, даты — у каждого дня свои.

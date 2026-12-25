@@ -8,6 +8,7 @@ use crate::ink::{self, Seen};
 use crate::parse::{self, Ctx, Part, Read, What};
 use crate::records::*;
 use crate::repeat::Rule;
+use crate::tags::{self, Tag};
 use crate::{text, Res};
 use jiff::civil::Date;
 use kit_core::calendar;
@@ -16,19 +17,24 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// Указатели по дням: у мест, отметок и следов — `day`, у событий на несколько дней — ещё `until`. Последний — тексты, что
-/// поменялись недавно: по ним подсказывают цвет.
+/// Указатели по дням: у мест, отметок и следов — `day`, у событий на несколько дней — ещё `until`. Потом тексты, что
+/// поменялись недавно, — по ним подсказывают цвет, — и строки с метками.
 pub(crate) const INDEXES: &str = "
     CREATE INDEX IF NOT EXISTS doska_day ON items(kind, json_extract(body, '$.day')) WHERE deleted = 0;
     CREATE INDEX IF NOT EXISTS doska_until ON items(json_extract(body, '$.until')) WHERE deleted = 0 AND json_extract(body, '$.until') IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS doska_words ON items(lamport) WHERE kind = 'item';";
+    CREATE INDEX IF NOT EXISTS doska_words ON items(lamport) WHERE kind = 'item';
+    CREATE INDEX IF NOT EXISTS doska_tags ON items(json_extract(body, '$.tags'), id) WHERE deleted = 0 AND kind = 'item' AND json_extract(body, '$.tags') IS NOT NULL;";
 
 /// События, которые начались раньше и ещё идут. Указатель назван прямо: по дню начала SQLite перебирал бы все прошлые
 /// страницы (на пяти годах — 20 мс вместо долей миллисекунды).
 pub const LONG: &str = "SELECT id, body FROM items INDEXED BY doska_until WHERE deleted = 0 AND kind = 'place'
     AND json_extract(body, '$.until') IS NOT NULL AND json_extract(body, '$.until') >= ?1 AND json_extract(body, '$.day') < ?1";
+
+/// Метки всех строк. Указатель назван прямо: без него читались бы все тексты.
+pub const TAGS: &str = "SELECT json_extract(body, '$.tags') FROM items i INDEXED BY doska_tags WHERE deleted = 0 AND kind = 'item' AND json_extract(body, '$.tags') IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = i.id AND g.deleted = 0)";
 
 /// Тексты, которые поменялись после правки `?1`: последние — первыми.
 pub const WORDS: &str = "SELECT id, CASE WHEN deleted = 0 THEN body END, lamport FROM items INDEXED BY doska_words
@@ -58,6 +64,8 @@ pub struct Line {
     /// За сколько минут напомнить; `None` — как в общей настройке.
     pub remind: Option<Vec<u32>>,
     pub tags: Vec<String>,
+    /// Подпункты дела, по порядку.
+    pub subs: Vec<Point>,
     /// К какому повтору относится строка.
     pub repeat: Option<Every>,
     #[serde(skip)]
@@ -77,6 +85,14 @@ pub struct Every {
     pub rule: Rule,
     pub label: String,
     pub day: Date,
+}
+
+/// Подпункт дела.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Point {
+    pub id: String,
+    pub text: String,
+    pub done: bool,
 }
 
 /// Время по часам пояса, за которым закреплено дело.
@@ -325,7 +341,7 @@ impl<'a> Book<'a> {
         Ok(out)
     }
 
-    fn all_series(&self) -> Res<Vec<Series>> {
+    pub(crate) fn all_series(&self) -> Res<Vec<Series>> {
         self.group(self.range(REPEAT, "", "~")?)
     }
 
@@ -361,6 +377,24 @@ impl<'a> Book<'a> {
         let gone = dates(GONE)?;
         out.retain(|d| !gone.contains(d));
         Ok(out)
+    }
+
+    /// Ближайший день серии — сегодня или позже, а если их больше нет, последний из прошлых; не раньше `from` и до `end`.
+    pub(crate) fn near(&self, s: &Series, from: Date, end: Option<Date>) -> Res<Option<Date>> {
+        // Самый редкий повтор — раз в год.
+        const FAR: i32 = 400;
+        let today = self.clock.today();
+        let last = |b: Date| end.map_or(b, |e| b.min(add_days(e, -1)));
+        let a = from.max(today);
+        let b = last(add_days(a, FAR));
+        if a <= b {
+            if let Some(day) = self.days_of(s, a, b)?.first() {
+                return Ok(Some(*day));
+            }
+        }
+        let b = last(add_days(today, -1));
+        let a = from.max(add_days(b, -FAR));
+        Ok(if a <= b { self.days_of(s, a, b)?.last().copied() } else { None })
     }
 
     /// День, на котором сейчас стоит повтор «через `n` дней после выполнения»: считается от местного дня последней отметки.
@@ -425,6 +459,71 @@ impl<'a> Book<'a> {
         })
     }
 
+    /* ---------- Подпункты ---------- */
+
+    /// Записи с номерами `of/…`.
+    pub(crate) fn under(&self, kind: &str, of: &str) -> Res<Vec<(String, Value)>> {
+        self.range(kind, &format!("{of}/"), &format!("{of}0"))
+    }
+
+    /// Подпункты серии, какими их задала последняя правка к этому дню; `None` — у обычной строки: день ни при чём.
+    pub(crate) fn subs_since(&self, series: &str, day: Option<Date>) -> Res<BTreeMap<String, Sub>> {
+        let mut found: BTreeMap<String, (Option<Date>, Sub)> = BTreeMap::new();
+        for (key, v) in self.under(SUB, series)? {
+            let (Some((of, n)), Ok(sub)) = (split_sub(&key), serde_json::from_value(v)) else { continue };
+            let since = split_since(of).map(|(_, d)| d);
+            let fits = since.is_none_or(|s| day.is_some_and(|d| s <= d));
+            if fits && found.get(n).is_none_or(|(was, _)| *was < since) {
+                found.insert(n.into(), (since, sub));
+            }
+        }
+        Ok(found.into_iter().filter(|(_, (_, s))| !s.off).map(|(n, (_, s))| (n, s)).collect())
+    }
+
+    /// Подпункт серии на этот день, без того, что поменяли только у него.
+    pub(crate) fn sub_since(&self, series: &str, day: Date, n: &str) -> Res<Option<Sub>> {
+        Ok(self.subs_since(series, Some(day))?.remove(n))
+    }
+
+    /// Подпункты строки. У дня повтора — как у серии на этот день, а поверх — свои.
+    pub(crate) fn subs(&self, id: &str) -> Res<BTreeMap<String, Sub>> {
+        let Some((series, day)) = split_day(id) else { return self.subs_since(id, None) };
+        let mut out = self.subs_since(series, Some(day))?;
+        for (key, v) in self.under(SUB, id)? {
+            let (Some((_, n)), Ok(own)) = (split_sub(&key), serde_json::from_value::<Sub>(v)) else { continue };
+            match out.get_mut(n) {
+                _ if own.off => drop(out.remove(n)),
+                Some(s) => s.text = own.text.or(s.text.take()),
+                // Свой подпункт этого дня. Без места — это правка подпункта, которого у серии уже нет.
+                None if own.order.is_some() => drop(out.insert(n.into(), own)),
+                None => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Они же — для экрана: по порядку и с отметками.
+    fn points(&self, id: &str) -> Res<Vec<Point>> {
+        let mut found: Vec<(String, String, String)> = self.subs(id)?.into_iter().filter_map(|(n, s)| Some((s.order.unwrap_or_default(), n, s.text?))).collect();
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        found.sort();
+        let done: HashSet<String> = self.under(TICK, id)?.iter().filter_map(|(key, _)| Some(split_sub(key)?.1.to_string())).collect();
+        Ok(found.into_iter().map(|(_, id, text)| Point { done: done.contains(&id), id, text }).collect())
+    }
+
+    /// Все метки: частые — первыми. Удалённые строки не считаются.
+    pub fn tags(&self) -> Res<Vec<Tag>> {
+        let mut st = self.st.conn().prepare_cached(TAGS).map_err(text)?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(text)?;
+        let mut all: Vec<String> = Vec::new();
+        for row in rows {
+            all.extend(serde_json::from_str::<Vec<String>>(&row.map_err(text)?).unwrap_or_default());
+        }
+        Ok(tags::count(all))
+    }
+
     /* ---------- Страницы ---------- */
 
     /// Строки по записям о местах: обычные — как есть, дни повторов, у которых день свой, — если серия в этот день ещё стоит.
@@ -473,6 +572,17 @@ impl<'a> Book<'a> {
 
     /// Строка по записям; `None` — удалена или без текста.
     fn build(&self, row: Row) -> Res<Option<Line>> {
+        let Some(mut line) = self.outline(row)? else { return Ok(None) };
+        line.note = self.whole::<Note>(NOTE, &line.id)?.map(|n| n.text).unwrap_or_default();
+        line.remind = self.whole::<Remind>(REMIND, &line.id)?.map(|r| r.before);
+        if line.kind == Kind::Task {
+            line.subs = self.points(&line.id)?;
+        }
+        Ok(Some(line))
+    }
+
+    /// То же без заметки, напоминаний и подпунктов: календарю они не нужны.
+    fn outline(&self, row: Row) -> Res<Option<Line>> {
         let Row { id, place: p, repeat } = row;
         if self.get::<Gone>(GONE, &id)?.is_some() {
             return Ok(None);
@@ -496,9 +606,10 @@ impl<'a> Book<'a> {
             state: self.get::<Mark>(MARK, &id)?.map(|m| m.state).filter(|_| item.kind == Kind::Task),
             top: 0,
             moved: None,
-            note: self.whole::<Note>(NOTE, &id)?.map(|n| n.text).unwrap_or_default(),
-            remind: self.whole::<Remind>(REMIND, &id)?.map(|r| r.before),
+            note: String::new(),
+            remind: None,
             tags: item.tags,
+            subs: Vec::new(),
             repeat,
             order: p.order,
             id,
@@ -536,7 +647,7 @@ impl<'a> Book<'a> {
         dates.sort_unstable();
         let mut lines = Vec::new();
         for near in dates.chunk_by(|a, b| days_between(*a, *b) < 8) {
-            lines.extend(self.lines(near[0], near[near.len() - 1])?);
+            lines.extend(self.lines(near[0], near[near.len() - 1], Book::build)?);
         }
         days.iter()
             .map(|day| match day {
@@ -557,13 +668,13 @@ impl<'a> Book<'a> {
             .collect()
     }
 
-    /// Строки, которые стоят на днях с `from` по `to`; следы — отдельно.
-    fn lines(&self, from: Date, to: Date) -> Res<Vec<Line>> {
+    /// Строки, которые стоят на днях с `from` по `to`, прочитанные целиком или нет (`read`); следы — отдельно.
+    fn lines(&self, from: Date, to: Date, read: fn(&Self, Row) -> Res<Option<Line>>) -> Res<Vec<Line>> {
         let mut out = Vec::new();
         for row in self.between(from, to)? {
             let day = self.here(&row.place).0;
             if day.is_some_and(|d| d <= to && row.place.until.map_or(d, |u| u.max(d)) >= from) {
-                out.extend(self.build(row)?);
+                out.extend(read(self, row)?);
             }
         }
         Ok(out)
@@ -628,7 +739,7 @@ impl<'a> Book<'a> {
                 continue;
             }
             let moved = Some(Moved { to: line.day });
-            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), remind: None, repeat: None, order: t.order, ..line });
+            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), remind: None, tags: Vec::new(), subs: Vec::new(), repeat: None, order: t.order, ..line });
         }
         Ok(out)
     }
@@ -721,7 +832,7 @@ impl<'a> Book<'a> {
 
     /// Что стоит по дням с `from` по `to` — для календаря и недели. Заметки и следы не считаются.
     pub fn days(&self, from: Date, to: Date) -> Res<Vec<DaySum>> {
-        let mut lines = self.lines(from, to)?;
+        let mut lines = self.lines(from, to, Book::outline)?;
         lines.retain(|l| l.kind != Kind::Note);
         lines.sort_by(by_order);
         let mut out = Vec::new();
@@ -747,6 +858,11 @@ impl<'a> Book<'a> {
     /// С какого часа начинается новый день (0–5).
     pub fn day_start(st: &Store) -> u8 {
         st.get::<u8>(SETTING, crate::edit::DAY_START).ok().flatten().unwrap_or(0).min(5)
+    }
+
+    /// С какого часа и по какой идёт шкала «По часам».
+    pub fn hours(st: &Store) -> [u8; 2] {
+        st.get::<[u8; 2]>(SETTING, crate::edit::DAY_HOURS).ok().flatten().filter(|[a, b]| *b <= 24 && a + 4 <= *b).unwrap_or([8, 22])
     }
 
     /// Удалённое за последние 30 дней: последнее — первым.

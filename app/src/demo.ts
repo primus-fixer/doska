@@ -1,8 +1,9 @@
 // Демо в браузере (`npm run dev`): те же команды, что у приложения, но в памяти — для разработки экранов
 // без Tauri. Связи по Wi-Fi и облака здесь нет: разделы показывают, как они выглядят.
-import type { Api, LockStatus, Phone, RemindPrefs, Reminders } from './api';
+import type { Api, ClaudeStatus, LockStatus, Phone, RemindPrefs, Reminders } from './api';
 import { demoBackup, type CloudStatus, type LanView } from '@primus-fixer/kit/ui';
 import { common, demoBook, demoCount } from './demoBook';
+import { demoMore } from './demoMore';
 import { NAME } from './ui';
 
 let pin: string | null = null;
@@ -56,6 +57,19 @@ let phone: Phone = { allowed: false, exact: true, free: false, maker: 'Xiaomi', 
 let prefs: RemindPrefs = { on: true, morning: null, evening: null, open: false };
 let computer = { tray: true, autostart: false, keys: 'Ctrl+Alt+D' as string | null, taken: false };
 const reminders = (): Reminders => ({ ...prefs, before: common.before, pin: !!pin, phone: onPhone ? { ...phone } : null, computer: onPhone ? null : { ...computer } });
+
+/** Коннектор: на «телефоне» его нет, а журнал — для примера. */
+const ago = (min: number) => Math.floor(Date.now() / 1000) - min * 60;
+let claude: ClaudeStatus = {
+  desktop: !/[?&]phone/.test(location.search),
+  on: false,
+  write: false,
+  log: [
+    { id: 3, at: ago(2), text: 'записал «созвон с Петровым» — 25 декабря, 15:00', wrote: true, undone: false },
+    { id: 2, at: ago(3), text: 'посмотрел 21–27 декабря', wrote: false, undone: false },
+    { id: 1, at: ago(1500), text: 'искал «картриджи»', wrote: false, undone: false },
+  ],
+};
 
 const now = () => Math.floor(Date.now() / 1000);
 const noSync = () => Promise.reject(new Error('В демо в браузере связи с другими устройствами нет'));
@@ -141,8 +155,20 @@ export const demo: Api = {
   },
   onUpdateProgress: quiet,
   about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
+  openLink: async (url) => void window.open(url, '_blank', 'noopener'),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
+  // Наборы и поиск (demoMore.ts).
+  ...demoMore,
+  claudeStatus: async () => ({ ...claude, log: claude.on ? claude.log : [] }),
+  claudeSet: async (on, write) => (claude = { ...claude, on, write: on && write }),
+  claudeLog: async () => [],
+  claudeLogClear: async () => void (claude = { ...claude, log: [] }),
+  claudeUndo: async (id) => void (claude = { ...claude, log: claude.log.map((e) => (e.id === id ? { ...e, undone: true } : e)) }),
+  claudeBundle: async () => {
+    throw 'В демо в браузере расширения нет';
+  },
+  onClaude: quiet,
   reminders: async () => reminders(),
   remindersSet: async ({ prefs: p, before, keys, ...rest }) => {
     if (p) prefs = p;

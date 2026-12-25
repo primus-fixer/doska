@@ -76,6 +76,15 @@ function listOf(el: HTMLElement): HTMLElement | null {
   return p;
 }
 
+/** Найденная строка встаёт посередине списка. */
+function center(el: HTMLElement) {
+  const list = listOf(el);
+  if (!list) return;
+  const a = el.getBoundingClientRect();
+  const b = list.getBoundingClientRect();
+  list.scrollTop += a.top + a.height / 2 - b.top - b.height / 2;
+}
+
 /** Строка, в которой пишут, не прячется под панелью: список подвигается сам, страница вокруг — нет. */
 function reveal(el: HTMLElement) {
   const list = listOf(el);
@@ -91,6 +100,10 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
   const text = useRef<HTMLSpanElement>(null);
   const editing = desk.edit?.id === line.id && desk.edit.day === day && !line.moved;
   const small = compact && desk.wide;
+  const found = desk.flash === line.id && !line.moved;
+  useEffect(() => {
+    if (found && text.current) center(text.current);
+  }, [found]);
 
   // Текст ставится руками: пока в строке пишут, экран его не трогает. Дописали — курсор уходит чуть позже, а понятые
   // слова исчезают сразу.
@@ -166,6 +179,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
     line.until && 'span',
     isLate(line, desk) && 'late',
     editing && 'editing',
+    found && 'flash',
     desk.drag?.line.id === line.id && !line.moved && 'lifted',
   ]
     .filter(Boolean)
@@ -176,7 +190,9 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
   const common = desk.now?.before ?? [];
   const bell = line.remind?.length ? 'bell' : line.remind && line.time && common.length ? 'hush' : null;
   const rings = bell && (line.remind!.length ? `напомнить ${remindText(line.remind!, !!line.time)}` : 'без напоминания');
-  const extras = [line.repeat?.label, rings, line.note && 'заметка'].filter(Boolean);
+  const done = line.subs.filter((s) => s.done).length;
+  const steps = line.subs.length > 0 && `подпункты: ${done} из ${line.subs.length}`;
+  const extras = [steps, line.repeat?.label, rings, line.note && 'заметка', line.tags.map((t) => `#${t}`).join(' ')].filter(Boolean);
 
   return (
     <div className={cls} data-id={line.id} data-moved={line.moved ? '' : undefined}>
@@ -211,9 +227,15 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
         {line.zoned && starts && !small && <span className="num">{zoneTime(line.zoned.time, line.zoned.zone)}</span>}
         {extras.length > 0 && !line.moved && !small && (
           <button type="button" className="extras" aria-label={`${extras.join('; ')}. Подробнее`} title={extras.join('; ')} onMouseDown={keepFocus} onClick={card}>
+            {steps && (
+              <span className="num">
+                {done}/{line.subs.length}
+              </span>
+            )}
             {line.repeat && <Icon name="repeat" size={15} />}
             {bell && <Icon name={bell} size={15} />}
             {line.note && <Icon name="lines" size={15} />}
+            {line.tags.length > 0 && <Icon name="hash" size={14} />}
           </button>
         )}
         {day === null && !editing && <ToDay line={line} />}

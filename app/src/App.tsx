@@ -12,15 +12,17 @@ import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
 import DayScreen from './screens/Day';
 import MonthScreen from './screens/Month';
+import SearchScreen from './screens/Search';
 import Settings from './screens/Settings';
 import SomedayScreen from './screens/Someday';
 import WeekScreen from './screens/Week';
 import { CardSheet } from './sheets/Card';
 import { JumpSheet, PickSheet } from './sheets/Days';
 import { LeftSheet } from './sheets/Left';
+import { PackSheet, SetSheet } from './sheets/Sets';
 import { Icon, NAME, NAME_ACC } from './ui';
 
-/** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. */
+/** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. Поиск на телефоне открывает лупа на странице дня. */
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'day', label: 'Сегодня', icon: 'day' },
   { id: 'week', label: 'Неделя', icon: 'week' },
@@ -28,6 +30,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'someday', label: 'Когда-нибудь', icon: 'someday' },
   { id: 'settings', label: 'Настройки', icon: 'settings' },
 ];
+const SEARCH = { id: 'search' as Tab, label: 'Поиск', icon: 'search' };
 
 const KEYS: KeyGroup[] = [
   {
@@ -37,6 +40,7 @@ const KEYS: KeyGroup[] = [
       [keyHint('T'), 'Сегодня'],
       [keyHint('W'), 'Неделя'],
       [keyHint('M'), 'Месяц'],
+      [keyHint('/'), 'Поиск по всем страницам'],
     ],
   },
   {
@@ -254,6 +258,12 @@ export default function App() {
     return () => void unlisten.then((f) => f());
   }, []);
 
+  // Claude что-то записал: это видно сразу и возвращается.
+  useEffect(() => {
+    const unlisten = api.onClaude(({ entry, undo }) => undo !== null && live.current.say({ text: `Claude ${entry.text}`, undo })).catch(() => () => undefined);
+    return () => void unlisten.then((f) => f());
+  }, []);
+
   // Нажали на виджет или уведомление — открыть ту страницу; под PIN-кодом — как только вошли.
   const awake = ready && !locked && !!desk.today;
   useEffect(() => {
@@ -261,8 +271,9 @@ export default function App() {
     const open = () =>
       api.opened().then(
         ({ day, what }) => {
-          const { today, go, openDay, openSheet } = live.current;
+          const { today, go, openDay, openSheet, openSets } = live.current;
           if (what === 'week') go('week');
+          else if (what === 'sets') openSets();
           else if (what === 'left') {
             openDay(today);
             openSheet({ type: 'left' });
@@ -340,9 +351,11 @@ export default function App() {
       KeyW: () => desk.go('week'),
       KeyM: () => desk.go('month'),
       KeyN: () => {
-        if (desk.tab === 'settings' || desk.tab === 'month') desk.go('day');
+        if (['settings', 'month', 'search'].includes(desk.tab)) desk.go('day');
+        if (desk.tab === 'someday') desk.setShelf('list');
         desk.add(desk.tab === 'day' ? desk.day : desk.tab === 'someday' ? null : desk.today);
       },
+      Slash: () => desk.go('search'),
       'Shift+Slash': () => desk.openSheet({ type: 'keys' }),
     },
     free && ready,
@@ -376,10 +389,10 @@ export default function App() {
   useEffect(() => tintBars(framed ? '--bg' : '--page-bg', wide || locked || pinFlow ? '--bg' : '--surf'), [framed, wide, locked, pinFlow, theme, prefs]);
 
   const { tab, sheet, drag, toast } = desk;
-  const writing = tab === 'day' || tab === 'week' || tab === 'someday' || (tab === 'month' && !wide);
+  const writing = tab === 'day' || tab === 'week' || (tab === 'someday' && desk.shelf === 'list') || (tab === 'month' && !wide);
   const over = drag?.over;
   const shelf = over?.end && over.day === null;
-  const item = (t: (typeof TABS)[number], cls: string, size: number) => (
+  const item = (t: typeof SEARCH, cls: string, size: number) => (
     <button
       key={t.id}
       type="button"
@@ -417,6 +430,7 @@ export default function App() {
   else if (tab === 'week') body = <WeekScreen />;
   else if (tab === 'month') body = <MonthScreen />;
   else if (tab === 'someday') body = <SomedayScreen />;
+  else if (tab === 'search') body = <SearchScreen />;
   else body = <DayScreen />;
 
   return (
@@ -426,7 +440,7 @@ export default function App() {
           {wide && (
             <aside className="side" aria-label="Разделы">
               <p className="wordmark num">{NAME}</p>
-              {TABS.slice(0, 4).map((t) => item(t, 'navitem', 20))}
+              {[...TABS.slice(0, 4), SEARCH].map((t) => item(t, 'navitem', 20))}
               <span className="side-gap" />
               {item(TABS[4], 'navitem', 20)}
             </aside>
@@ -450,6 +464,8 @@ export default function App() {
         {!locked && sheet?.type === 'pick' && <PickSheet key={sheet.id} id={sheet.id} />}
         {!locked && sheet?.type === 'jump' && <JumpSheet />}
         {!locked && sheet?.type === 'left' && <LeftSheet />}
+        {!locked && sheet?.type === 'set' && <SetSheet pack={sheet.pack} />}
+        {!locked && sheet?.type === 'pack' && <PackSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'keys' && <KeysSheet groups={KEYS} onClose={desk.closeSheet} />}
         {/* «Доступна версия X — Обновить»: проверка при запуске и раз в 6 часов. */}
         {!locked && <UpdateNotice api={api} />}
