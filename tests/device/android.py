@@ -209,6 +209,12 @@ class Page:
         done = self.call("line_write", line={"id": id_, "text": text, "new": {"id": id_, "day": day, "ink": pen}, "next": False, "how": how}, session=None)
         return done["line"] or id_
 
+    def add(self, day, text, **more):
+        """Строка целиком, без разбора; возвращает номер."""
+        id_ = os.urandom(8).hex()
+        self.call("line_add", line={"id": id_, "day": day, "text": text, **more}, session=None)
+        return id_
+
     def today(self):
         return self.call("now", zone=None)["day"]
 
@@ -290,7 +296,7 @@ def main(apk):
     home()
     pages(3, "04-виджеты")
     print("  процессы:", sh(f"ps -A -o PID,RSS,NAME | grep {APP}").strip().replace("\n", " | "))
-    previews()
+    previews(page)
     icon(page)
     marks(page)
     reminders(page, parcel)
@@ -312,9 +318,16 @@ def frame(n):
     return root and root.box
 
 
-def previews():
+def previews(page):
     """Картинки для списка виджетов (res/drawable-nodpi/doska_preview_*): вид поменялся — взять отсюда новые."""
-    marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, 0 дел"}
+    # Неделя на картинке — обычная, а не с одним сегодняшним днём.
+    extra = [page.add("2026-12-22", "Выставка", kind="event", ink="work", until="2026-12-24")]
+    for day, inks in {21: "work own own", 22: "work own", 23: "work work own", 24: "own work", 26: "own own", 27: "own"}.items():
+        for ink in inks.split():
+            extra.append(page.add(f"2026-12-{day}", "дело", ink=ink))
+            if day < 25:
+                page.call("line_mark", id=extra[-1], mark="done", session=None)
+    marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, "}
     unit = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
     for name, what in marks.items():
         n = seek(what)
@@ -331,6 +344,8 @@ def previews():
         whole.save(os.path.join(SHOTS, f"превью-{name}.png"))
         os.remove(os.path.join(SHOTS, "рамка.png"))
         print("  превью", name, whole.size)
+    for id_ in extra:
+        page.call("line_remove", id=id_, next=False)
 
 
 def icon(page):
@@ -489,6 +504,7 @@ def reboot(page):
     check("окно «Доски» при этом не запускалось", not sh(f"pidof {APP}").strip(), sh(f"ps -A | grep {APP}"))
     home()
     check("виджеты на месте", until(lambda: seek("Отметить:"), 30, 2))
+    print("  уведомления:", notices())
     pages(3, "16-перезагрузка")
 
 

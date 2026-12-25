@@ -78,7 +78,9 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val bitmap = Bitmap.createBitmap(max(1, px(w)), max(1, px(h)), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
+        val still = canvas.save()
         canvas.draw()
+        canvas.restoreToCount(still)
         if (style.byHand && grain) canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), chalk)
         return bitmap
     }
@@ -365,8 +367,8 @@ class Painter(private val context: Context, private val style: Style, val tones:
 
     /* ---------- «Неделя» ---------- */
 
-    /** День недели: название, число и точки дел. */
-    fun day(cell: JSONObject): Bitmap {
+    /** День недели: название, число и точки дел; `large` — на четверть крупнее, если шрифт телефона ещё не крупный. */
+    fun day(cell: JSONObject, large: Boolean): Bitmap {
         val today = cell.optBoolean("today")
         val a = label(13f, if (today) tones["ink"] else tones["ink2"], if (today) 600 else 400)
         val plate = today && hand.printed
@@ -374,7 +376,9 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val name = cell.text("name")
         val n = cell.optInt("number").toString()
         val w = 46f
-        return picture(w, 72f) {
+        val k = if (large) max(1f, 1.25f / frame) else 1f
+        return picture(w, 72f * k) {
+            scale(k, k, w / 2 * unit, 0f)
             write(name, (w - width(name, a)) / 2, base(a, 0f, 18f), a)
             val span = width(n, b)
             if (plate) box((w - span) / 2 - 7, 18f, span + 14, 28f, 9f, tones["ink"])

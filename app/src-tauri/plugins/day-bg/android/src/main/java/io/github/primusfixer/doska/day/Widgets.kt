@@ -200,7 +200,9 @@ private class Page(private val context: Context, private val style: Style, priva
             row.setOnClickPendingIntent(R.id.doska_text, Go.open(context, day))
             v.addView(R.id.doska_rows, row)
         }
-        v.image(R.id.doska_hidden, if (hidden) paint.hidden("${g.text("cover")}. Текст скрыт PIN-кодом", art) else null)
+        val cover = "${g.text("cover")}. Текст скрыт PIN-кодом"
+        v.image(R.id.doska_hidden, if (hidden) paint.hidden(cover, art) else null)
+        v.setContentDescription(R.id.doska_hidden, cover)
     }
 
     private fun line() {
@@ -241,18 +243,20 @@ private class Page(private val context: Context, private val style: Style, priva
     }
 
     private fun week(g: JSONObject) {
-        val v = card(R.layout.doska_week)
+        // Есть место — дни крупнее, но событиям под ними должно остаться хотя бы две полосы.
+        val tall = h >= TALL + 2 * LANE
+        val v = card(if (tall) R.layout.doska_week_tall else R.layout.doska_week)
         v.removeAllViews(R.id.doska_days)
         val days = g.optJSONArray("week")
         for (i in 0 until (days?.length() ?: 0)) {
             val cell = days!!.getJSONObject(i)
             val one = RemoteViews(context.packageName, R.layout.doska_week_day)
-            one.image(R.id.doska_art, paint.day(cell))
+            one.image(R.id.doska_art, paint.day(cell, tall))
             one.setContentDescription(R.id.doska_open, cell.text("said"))
             one.setOnClickPendingIntent(R.id.doska_open, Go.open(context, cell.text("day")))
             v.addView(R.id.doska_days, one)
         }
-        val rows = floor((h - 10 - 74 - 8) / 28).toInt()
+        val rows = floor((h - if (tall) TALL else LOW) / LANE).toInt()
         val lanes = g.optJSONArray("lanes")
         v.image(R.id.doska_lanes, if (rows > 0 && lanes != null) paint.lanes(lanes, w - 16, rows.coerceAtMost(4)) else null)
     }
@@ -261,5 +265,9 @@ private class Page(private val context: Context, private val style: Style, priva
         /** Высота шапки «Дня» и толщина рамы доски — как в разметке. */
         const val HEAD = 68f
         const val EDGE = 4f
+        /** «Неделя»: дни с полями — обычные и крупные — и полоса события. */
+        const val LOW = 92f
+        const val TALL = 110f
+        const val LANE = 28f
     }
 }
