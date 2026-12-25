@@ -56,8 +56,8 @@ def until(f, secs=20, every=0.5):
     while True:
         try:
             got = f()
-        except Exception as e:  # noqa: BLE001 — экран перерисовывается, страница перезагружается
-            got, last = None, e
+        except Exception:  # noqa: BLE001 — экран перерисовывается, страница перезагружается
+            got = None
         if got or time.time() > end:
             return got
         time.sleep(every)
@@ -171,7 +171,7 @@ class Page:
         self.ws = None
 
     def connect(self):
-        pid = until(lambda: sh(f"pidof {APP}").strip().split(" ")[0], 30)
+        pid = self.pid = until(lambda: sh(f"pidof {APP}").strip().split(" ")[0], 30)
         adb("forward", "--remove-all")
         adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}")
 
@@ -182,11 +182,22 @@ class Page:
         url = until(target, 30)
         if not url:
             raise RuntimeError("экран «Доски» не отвечает")
-        self.ws = websocket.create_connection(url, timeout=40, suppress_origin=True)
+        self.ws = websocket.create_connection(url, timeout=15, suppress_origin=True)
         self.n = 0
         until(lambda: self.js("!!window.__TAURI_INTERNALS__ && !!document.querySelector('.app')"), 30)
 
     def js(self, code):
+        try:
+            return self.ask(code)
+        except websocket.WebSocketTimeoutException:
+            # Спрятанное приложение Android замораживает, иногда и вопреки просьбе. Не заморожено, а молчит — значит, зависло.
+            frozen = sh(f"cat /sys/fs/cgroup/uid_*/pid_{self.pid}/cgroup.freeze /sys/fs/cgroup/apps/uid_*/pid_{self.pid}/cgroup.freeze 2>/dev/null").split()
+            print("  «Доска» не ответила; заморожена:", frozen, sh(f"cat /proc/{self.pid}/wchan"), flush=True)
+            sh(f"am unfreeze --sticky {APP}")
+            self.connect()
+            return self.ask(code)
+
+    def ask(self, code):
         self.n += 1
         self.ws.send(json.dumps({"id": self.n, "method": "Runtime.evaluate", "params": {"expression": code, "awaitPromise": True, "returnByValue": True}}))
         while True:
@@ -256,6 +267,9 @@ def main(apk):
     adb("logcat", "-c")
     launch(page)
     check("«Доска» открылась", page.today() == "2026-12-25", page.today())
+    print("  ", sh("dumpsys webviewupdate | grep -m1 'Current WebView'").strip())
+    room = page.js("(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;height:env(safe-area-inset-top)'; document.body.append(d); const h = d.offsetHeight; d.remove(); return h })()")
+    check("страница не заходит под строку состояния", room >= 20, room)
     for text, pen in [("Купить ёлку", "own"), ("Согласовать спецификацию", "work"), ("в 11 Созвон с монтажниками", "work"), ("Ответить проектировщикам про кабель и шкафы", "work"), ("Позвонить в автосервис", "own")]:
         page.write(text, pen=pen)
     page.write("завтра в 15 каток на 2 часа")
