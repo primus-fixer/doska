@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import winreg
@@ -562,8 +563,14 @@ def claude(app, tool, **args):
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}},
     ]
-    out = subprocess.run([app.exe, "--mcp"], input="\n".join(json.dumps(x) for x in ask).encode(), capture_output=True, timeout=90).stdout.decode()
-    result = json.loads(out.splitlines()[-1])["result"]
+    relay, got = subprocess.Popen([app.exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE), []
+    # Вывод читается до конца, как у приложения Claude. Держит его кто-то ещё — ждать бесполезно.
+    reader = threading.Thread(target=lambda: got.append(relay.communicate("\n".join(json.dumps(x) for x in ask).encode())[0]), daemon=True)
+    reader.start()
+    reader.join(60)
+    if not got:
+        return {"error": "посредник ответил, но его вывод не закрылся" if relay.poll() is not None else "посредник молчит"}
+    result = json.loads(got[0].decode().splitlines()[-1])["result"]
     text = result["content"][0]["text"]
     return {"error": text} if result["isError"] else json.loads(text)
 

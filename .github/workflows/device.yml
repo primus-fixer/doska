@@ -192,6 +192,7 @@ jobs:
           path: ready
           key: device-setup-${{ steps.sources.outputs.hash }}
       - name: Проверка
+        timeout-minutes: 20
         env:
           PYTHONUTF8: 1
         run: |
