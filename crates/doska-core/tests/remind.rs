@@ -205,7 +205,7 @@ fn buttons_do_their_work_and_can_be_undone() {
     let press = |st: &mut Store, at: &str, a: Act| act(st, &clock(at), &a).unwrap();
     // Сделано — и вернуть: уведомление снова на месте, без звука.
     let n = press(&mut st, "16:01", Act::Done { id: id(1) }).unwrap();
-    assert_eq!((n.title.as_str(), labels(&n), n.quiet), ("Сделано", vec!["Вернуть"], true));
+    assert_eq!((n.title.as_str(), n.text.as_str(), labels(&n), n.quiet), ("Сделано", "Забрать посылку", vec!["Вернуть"], true));
     assert!(find(&page(&st, &c, DAY), 1).state.is_some());
     let back = press(&mut st, "16:02", Act::Undo).unwrap();
     assert_eq!((back.title.as_str(), back.quiet, labels(&back)), ("Забрать посылку", true, vec!["Сделано", "Через час", "Завтра"]));
@@ -258,7 +258,7 @@ fn the_morning_and_the_evening() {
     assert_eq!(said(&t), ["Сегодня 3 дела и 1 событие, первое в 9:30 | Вчера осталось 2. Главное: Сдать отчёт"]);
     assert_eq!(labels(&t.show[0]), ["Всё на сегодня", "Разобрать"]);
     let n = act(&mut st, &clock("08:01"), &Act::TodayAll).unwrap().unwrap();
-    assert_eq!((n.title.replace('\u{a0}', " "), page(&st, &c, DAY).done().1), ("На сегодня перенесено 2 дела".to_string(), 5));
+    assert_eq!((n.title.replace('\u{a0}', " "), n.text.len(), page(&st, &c, DAY).done().1), ("На сегодня перенесено 2 дела".to_string(), 0, 5));
     // Вечером: ежедневное завтра стоит и так — его не переносим.
     Desk::new(&mut st, &c).mark(&id(4), Some(doska_core::records::State::Done)).unwrap();
     let t = ask(&st, "21:00");
@@ -309,6 +309,11 @@ fn a_pin_code_covers_what_is_already_shown() {
     let t = ask("16:01", true);
     assert_eq!(said(&t), ["Напоминание на 16:00 | Текст скрыт PIN-кодом", "Сегодня 2 дела, первое в 19:00 | "]);
     assert_eq!((labels(&t.show[0]).len(), t.show.iter().all(|n| n.quiet), t.drop.len()), (3, true, 0));
+    // Ответ на кнопку текста тоже не выдаёт.
+    let n = act(&mut st, &clock("16:01"), &Act::Done { id: id(1) }).unwrap().unwrap();
+    assert_eq!((n.title.as_str(), n.text.as_str()), ("Сделано", "Напоминание на 16:00"));
+    act(&mut st, &clock("16:01"), &Act::Undo).unwrap();
+    let ask = |at: &str, hidden: bool| tick(&st, &clock(at), Why::Edit, hidden).unwrap();
     // Второй раз — уже нечего менять; PIN-код сняли — текст вернулся.
     assert_eq!(ask("16:02", true).show, []);
     assert_eq!(said(&ask("16:03", false))[0], "Забрать посылку | Сегодня в 16:00");

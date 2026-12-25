@@ -514,9 +514,11 @@ pub fn act(st: &mut Store, clock: &Clock, a: &Act) -> Res<Option<Notice>> {
     };
     last.notice = shown.remove(tag).map(|s| Notice { quiet: true, ..s.notice });
     let day = last.notice.as_ref().map_or(today, |n| n.day);
+    // О каком деле речь — как оно и было названо в уведомлении: с PIN-кодом там только время.
+    let what = last.notice.as_ref().filter(|n| n.tag != "morning" && n.tag != "evening").map(|n| n.title.clone());
     set_local(st, SHOWN, &shown)?;
     set_local(st, LAST, &last)?;
-    Ok(Some(answer(said, now, day, vec![button("undo", "Вернуть")])))
+    Ok(Some(answer(said, what.unwrap_or_default(), now, day, vec![button("undo", "Вернуть")])))
 }
 
 fn all_moved(to: Date, today: Date, n: usize) -> String {
@@ -527,8 +529,8 @@ fn all_moved(to: Date, today: Date, n: usize) -> String {
     }
 }
 
-fn answer(title: String, at: i64, day: Date, buttons: Vec<Button>) -> Notice {
-    Notice { tag: "said".into(), cover: title.clone(), title, text: String::new(), at, day, buttons, quiet: true }
+fn answer(title: String, text: String, at: i64, day: Date, buttons: Vec<Button>) -> Notice {
+    Notice { tag: "said".into(), cover: title.clone(), title, text, at, day, buttons, quiet: true }
 }
 
 /// «Вернуть»: всё, как до кнопки, — и само уведомление тоже.

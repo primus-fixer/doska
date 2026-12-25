@@ -81,7 +81,9 @@ def shot(name):
 
 class Node:
     def __init__(self, e):
-        self.text, self.desc, self.id, self.cls = e.get("text", ""), e.get("content-desc", ""), e.get("resource-id", ""), e.get("class", "")
+        # «25 декабря» — с неразрывным пробелом: искать удобнее с обычным.
+        self.text, self.desc = (e.get(k, "").replace("\xa0", " ") for k in ("text", "content-desc"))
+        self.id, self.cls = e.get("resource-id", ""), e.get("class", "")
         self.box = [int(x) for x in re.findall(r"-?\d+", e.get("bounds", "[0,0][0,0]"))]
         self.long = e.get("long-clickable") == "true"
 
@@ -135,7 +137,7 @@ def notices():
         tag = re.search(r"tag=(\S+)", block)
         title = re.search(r"android\.title=String \((.*)\)", block)
         text = re.search(r"android\.text=String \((.*)\)", block)
-        out[tag.group(1) if tag else "?"] = (title.group(1) if title else "", text.group(1) if text else "")
+        out[tag.group(1) if tag else "?"] = tuple(x.group(1).replace("\xa0", " ") if x else "" for x in (title, text))
     return out
 
 
@@ -219,8 +221,10 @@ class Page:
         return self.call("line", id=id_)
 
 
-def launch(page, extra=""):
-    sh(f"am start -W -n {APP}/.MainActivity {extra}")
+def launch(page):
+    sh(f"am start -W -n {APP}/.MainActivity")
+    # Спрятанное приложение Android замораживает, а проверка спрашивает его экран и тогда. Процесс «:day» — как у всех.
+    sh(f"am unfreeze --sticky {APP}")
     page.connect()
 
 
@@ -300,17 +304,22 @@ def main(apk):
     resize()
 
 
+def frame(n):
+    """Границы виджета, в котором стоит `n`: наименьшее из того, что держит главный экран и что можно подержать."""
+    over = [h.box for h in screen() if h.long and h.box[0] <= n.middle[0] <= h.box[2] and h.box[1] <= n.middle[1] <= h.box[3]]
+    return min(over, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if over else None
+
+
 def previews():
     """Картинки для списка виджетов (res/drawable-nodpi/doska_preview_*): вид поменялся — взять отсюда новые."""
     marks = {"day": "Отметить: Купить ёлку", "line": "Писать: рабочее", "date": "25 декабря, пятница, осталось", "next": "Дальше: 16:00", "week": "27 декабря, 0 дел"}
     unit = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
     for name, what in marks.items():
         n = seek(what)
-        hosts = [h for h in screen() if h.cls.endswith("FrameLayout") and h.long and n and h.box[0] <= n.middle[0] <= h.box[2] and h.box[1] <= n.middle[1] <= h.box[3]]
-        if not hosts:
+        box = frame(n) if n else None
+        if not box:
             print("  нет рамки виджета", name, n)
             continue
-        box = min((h.box for h in hosts), key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
         shot("рамка")
         whole = Image.open(os.path.join(SHOTS, "рамка.png")).convert("RGBA").crop(box)
         # Углы скругляет главный экран: под ними видны обои, а в картинке их быть не должно.
@@ -381,7 +390,7 @@ def reminders(page, parcel):
     time.sleep(1.5)
     set_time("2026-12-25 20:59:50")
     got = until(lambda: notices().get("evening"), 40)
-    check("вечером — что осталось", got and got[0].replace("\xa0", " ").startswith("Осталось"), got)
+    check("вечером — что осталось", got and got[0].startswith("Осталось"), got)
     shade()
     shot("08-вечер")
     shade(False)
@@ -389,19 +398,20 @@ def reminders(page, parcel):
 
 def share(page):
     step("«Поделиться» и быстрый ввод")
-    sh("am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'Как_утеплить_окна' --es android.intent.extra.TEXT 'https://example.com/okna' -n {}/io.github.primusfixer.doska.day.QuickActivity".format(APP))
+    send = lambda extra: sh(f"am start -a android.intent.action.SEND -t text/plain {extra} -n {APP}/io.github.primusfixer.doska.day.QuickActivity")  # noqa: E731
+    send("--es android.intent.extra.SUBJECT 'Как утеплить окна' --es android.intent.extra.TEXT 'https://example.com/okna'")
     time.sleep(3)
     shot("09-поделиться")
-    check("окошко открылось с названием", find("Как_утеплить_окна"), screen())
+    check("окошко открылось с названием", find("Как утеплить окна"), screen())
     tap("Записать", 6)
-    line = until(lambda: next((x for x in page.lines() if x["text"] == "Как_утеплить_окна"), None), 10)
+    line = until(lambda: next((x for x in page.lines() if x["text"] == "Как утеплить окна"), None), 10)
     check("дело записано, ссылка — в заметке", line and line["note"] == "https://example.com/okna", line)
     home()
     check("в виджете есть строка «Новое дело»", seek("Писать: рабочее"))
     tap("Писать: рабочее", 6)
     time.sleep(2.5)
     shot("10-быстрый-ввод")
-    sh("am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'послезавтра_в_15_созвон' -n {}/io.github.primusfixer.doska.day.QuickActivity".format(APP).replace("_", " ").replace("'послезавтра в 15 созвон'", "'послезавтра\\ в\\ 15\\ созвон'"))
+    send("--es android.intent.extra.TEXT 'послезавтра в 15 созвон'")
     time.sleep(2.5)
     shot("11-понято")
     check("понятое видно", find("15:00"), screen())
@@ -492,13 +502,10 @@ def resize():
         return check("виджет «День» на экране", False)
     count = lambda: len([n for n in screen() if n.desc.startswith(("Отметить:", "Снять отметку:"))])  # noqa: E731
     was = count()
-    host = [n for n in screen() if n.cls.endswith("AppWidgetHostView") or "widget" in n.cls.lower()]
-    print("  виджеты:", host)
-    row = find("Отметить:")
-    boxes = [n for n in host if n.box[0] <= row.middle[0] <= n.box[2] and n.box[1] <= row.middle[1] <= n.box[3]]
-    if not boxes:
-        return check("рамка виджета нашлась", False, host)
-    a, b, c, d = boxes[-1].box
+    box = frame(find("Отметить:"))
+    if not box:
+        return check("рамка виджета нашлась", False, [n for n in screen() if n.long])
+    a, b, c, d = box
     x = (a + c) // 2
     sh(f"input swipe {x} {d - 60} {x} {d - 60} 1200")
     time.sleep(1)
