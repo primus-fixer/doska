@@ -534,8 +534,38 @@ def main(setup):
     app.kill()
     app.start()
     check("дело отмечено", app.line(id3)["state"] == "done", app.line(id3))
+
+    step("Claude")
+    check("пока выключен — отказ словами", "включите его" in claude(app, "day_pages").get("error", ""), claude(app, "day_pages"))
+    app.call("claude_set", on=True, write=True)
+    r = claude(app, "add_line", text="в 21 позвонить бабушке #семья", subs=["Поздравить"])
+    check("записал", r.get("line", {}).get("time") == "21:00", r)
+    app.main.locator(".navitem", has_text="Сегодня").click()
+    row = app.main.locator(".entry .t", has_text="позвонить бабушке")
+    check("видно на странице, и есть «Вернуть»", until(lambda: row.count() == 1 and app.main.locator(".toast-btn").inner_text() == "Вернуть", 6), app.main.locator(".leaf").first.inner_text())
+    shot("08-claude")
+    app.main.locator(".toast-btn").click()
+    check("«Вернуть» убирает", until(lambda: row.count() == 0, 6))
+    app.kill()
+    began = time.time()
+    r = claude(app, "day_pages")
+    check("«Доска» закрыта — запустилась сама и ответила", any(x["id"] == id3 for x in r.get("pages", [{}])[0].get("lines", [])), r)
+    print(f"  ответ — через {time.time() - began:.1f} с")
     app.kill()
     uninstall(app)
+
+
+def claude(app, tool, **args):
+    """Как приложение Claude: запускает посредника и говорит с ним строками JSON через stdio."""
+    ask = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}},
+    ]
+    out = subprocess.run([app.exe, "--mcp"], input="\n".join(json.dumps(x) for x in ask).encode(), capture_output=True, timeout=90).stdout.decode()
+    result = json.loads(out.splitlines()[-1])["result"]
+    text = result["content"][0]["text"]
+    return {"error": text} if result["isError"] else json.loads(text)
 
 
 def iter_values(path):
