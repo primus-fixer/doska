@@ -1,6 +1,6 @@
 // Строки одной страницы и чистое место под ними: нажали — пишете.
 import { useState, type ReactNode } from 'react';
-import type { Line } from '../api';
+import type { Kind, Line } from '../api';
 import { usePage } from '../book';
 import type { Day } from '../dates';
 import { useDeskContext, type Edit } from '../desk';
@@ -24,18 +24,28 @@ function held(lines: Line[], edit: Edit): Line[] {
   return [mine, ...rest];
 }
 
-/** `spans` — показывать ли события на несколько дней строками; `fold` — свернуть ли сделанное в одну строку. */
-export function Rows({ day, compact, area, spans = true, fold = false }: { day: Day | null; compact?: boolean; area: 'list' | 'week'; spans?: boolean; fold?: boolean }) {
+/** Пустые разделы страницы подсказывают, что сюда пишут. */
+const HINTS: Record<Kind, [string, string]> = {
+  task: ['Чистая страница: нажмите и пишите', 'Новое дело'],
+  event: ['Совещание, поезд, командировка…', 'Новое событие'],
+  note: ['Просто записать на этот день', 'Новая заметка'],
+};
+
+/** `spans` — показывать ли события на несколько дней строками; `fold` — свернуть ли сделанное в одну строку; `part` — только
+ * строки этого вида: страница разложена по разделам. */
+export function Rows({ day, compact, area, spans = true, fold = false, part }: { day: Day | null; compact?: boolean; area: 'list' | 'week'; spans?: boolean; fold?: boolean; part?: Kind }) {
   const desk = useDeskContext();
   const page = usePage(day);
   const [open, setOpen] = useState(false);
   const edit = desk.edit && desk.edit.day === day ? desk.edit : null;
-  const all = page ? [...page.top, ...page.rest] : [];
-  const body = edit && page ? held(all, edit) : all;
+  // Пока строку пишут, она стоит в том разделе, где её начали, даже если вид уже другой.
+  const mine = (l: Line) => !part || (edit?.id === l.id && !l.moved ? edit.part : l.kind) === part;
+  const all = page ? [...page.top, ...page.rest].filter(mine) : [];
+  const body = edit && page && (!part || edit.part === part) ? held(all, edit) : all;
   const done = fold && !open ? body.filter((l) => l.state === 'done') : [];
   const list = done.length > 1 ? body.filter((l) => l.state !== 'done') : body;
   const over = desk.drag?.over;
-  const here = over && over.day === day && over.index !== undefined ? over.index : -1;
+  const here = over && over.day === day && over.index !== undefined && over.part === part ? over.index : -1;
 
   const rows: ReactNode[] = [];
   let i = 0;
@@ -47,12 +57,14 @@ export function Rows({ day, compact, area, spans = true, fold = false }: { day: 
     rows.push(<LineRow key={l.id} line={l} day={day} compact={compact} />);
   }
   if (here >= i) rows.push(<i key="drop" className="drop" />);
-  const empty = !!page && !body.length && !page.spans.length;
+  const long = spans && (!part || part === 'event') ? (page?.spans ?? []) : [];
+  const empty = !!page && !body.length && !long.length;
+  const [hint, more] = part ? HINTS[part] : [day ? HINTS.task[0] : 'Здесь дела без даты', 'Новая строка'];
 
   return (
-    <div className="rows" data-area={area} data-drop={day ?? 'someday'}>
+    <div className="rows" data-area={area} data-drop={day ?? 'someday'} data-part={part}>
       <div className="ink-layer">
-        {spans && page?.spans.map((l) => <LineRow key={l.id} line={l} day={day} compact={compact} />)}
+        {long.map((l) => <LineRow key={l.id} line={l} day={day} compact={compact} />)}
         {rows}
         {done.length > 1 && (
           <button type="button" className="fold" onClick={() => setOpen(true)}>
@@ -66,8 +78,8 @@ export function Rows({ day, compact, area, spans = true, fold = false }: { day: 
           </button>
         )}
       </div>
-      <button type="button" className="blank" aria-label="Новая строка" onClick={() => desk.add(day)}>
-        <span>{empty ? (day ? 'Чистая страница: нажмите и пишите' : 'Здесь дела без даты') : 'Новая строка'}</span>
+      <button type="button" className="blank" aria-label={more} onClick={() => desk.add(day, null, part && { kind: part })}>
+        <span>{empty ? hint : more}</span>
       </button>
     </div>
   );

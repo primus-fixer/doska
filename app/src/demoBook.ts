@@ -14,7 +14,8 @@ export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled:
 
 // `?now=2026-12-24T23:59:50` — открыть в другое время: посмотреть полночь или чужой день. Часы идут как обычно.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('now');
-const shift = asked ? new Date(asked).getTime() - Date.now() : 0;
+// Время не разобрать — как будто его и не называли.
+const shift = asked ? new Date(asked).getTime() - Date.now() || 0 : 0;
 const clock = () => new Date(Date.now() + shift);
 let start = 0;
 /** За сколько минут напоминать о деле со временем; часы шкалы. */

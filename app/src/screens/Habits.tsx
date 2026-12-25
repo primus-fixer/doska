@@ -1,17 +1,22 @@
 // Сетка привычек — вторая половина «Месяца». На компьютере таблица: привычки строками, дни столбцами. На телефоне у
 // каждой привычки имя с клеткой сегодняшнего дня, а под ним — полоса всего месяца; нажали — открылся её календарь.
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { api, type Habit } from '../api';
+import { api, type Goal, type Habit } from '../api';
 import * as book from '../book';
 import { SHORT, WEEKDAYS, add, dayMonth, daysIn, make, parts, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
-import { EVERY, goes, isDone, sumText, wanted } from '../habits';
-import { Box } from '../page/Habits';
+import { EVERY, amountOf, amountText, goes, hasRun, isDone, partOf, runText, sumText, wanted } from '../habits';
+import { Box, Run } from '../page/Habits';
 import { Icon } from '../ui';
 import { Halo } from './Week';
 
 /** С чего обычно начинают. */
-const IDEAS = ['Зарядка', 'Вода', 'Читать 20 минут', 'Лечь до 23:00'];
+const IDEAS: [string, Goal | null][] = [
+  ['Зарядка', null],
+  ['Вода', { n: 8, unit: 'стаканов', step: 1 }],
+  ['Читать', { n: 20, unit: 'страниц', step: 5 }],
+  ['Лечь до 23:00', null],
+];
 
 export default function Habits({ y, m }: { y: number; m: number }) {
   const desk = useDeskContext();
@@ -30,9 +35,10 @@ export default function Habits({ y, m }: { y: number; m: number }) {
 
 type Props = { list: Habit[]; days: Day[]; off: (d: Day) => boolean };
 
-/** Как выглядит клетка: выходной, сегодня, начало недели, в этот день не нужна, уже закончена, ещё не наступила. */
+/** Как выглядит клетка: отмечена вся или часть, выходной, сегодня, начало недели, в этот день не нужна, уже закончена, ещё
+ * не наступила. */
 const cellClass = (h: Habit, d: Day, today: Day, off: boolean) =>
-  [off && 'off', d === today && 'today', weekday(d) === 0 && 'mon', !wanted(h, d) && 'free', h.until && d > h.until && 'over', d > today && 'later'].filter(Boolean).join(' ');
+  [isDone(h, d) ? 'on' : partOf(h, d) > 0 && 'some', off && 'off', d === today && 'today', weekday(d) === 0 && 'mon', !wanted(h, d) && 'free', h.until && d > h.until && 'over', d > today && 'later'].filter(Boolean).join(' ');
 
 function NewHabit() {
   const desk = useDeskContext();
@@ -88,7 +94,7 @@ function Table({ list, days, off }: Props) {
             {days.map((d) => {
               const on = isDone(h, d);
               const cls = `hc ${cellClass(h, d, today, off(d))}`;
-              const mark = <Box on={on} seed={`${h.id}@${d}`} />;
+              const mark = <Box on={on} part={partOf(h, d)} seed={`${h.id}@${d}`} />;
               const key = `${h.id} ${d}`;
               // Будущее не отмечают, законченное — тоже.
               if (d > today || (h.until && d > h.until))
@@ -97,13 +103,28 @@ function Table({ list, days, off }: Props) {
                     {mark}
                   </span>
                 );
+              // Где считают, число выбирают в окошке: день уже прошёл, и нажимать восемь раз незачем.
+              const said = h.goal && amountText(...amountOf(h, d), h.goal.unit);
               return (
-                <button key={d} type="button" className={cls} aria-pressed={on} aria-label={`${h.text}, ${dayMonth(d)}, ${WEEKDAYS[weekday(d)]}`} tabIndex={key === stop ? 0 : -1} onFocus={() => setAt(key)} onClick={() => desk.markHabit(h, d, !on)}>
+                <button
+                  key={d}
+                  type="button"
+                  className={cls}
+                  aria-pressed={h.goal ? undefined : on}
+                  aria-label={[h.text, dayMonth(d), WEEKDAYS[weekday(d)], said].filter(Boolean).join(', ')}
+                  title={said ?? undefined}
+                  tabIndex={key === stop ? 0 : -1}
+                  onFocus={() => setAt(key)}
+                  onClick={() => (h.goal ? desk.openSheet({ type: 'count', id: h.id, day: d }) : void desk.tapHabit(h, d))}
+                >
                   {mark}
                 </button>
               );
             })}
-            <span className="hsum num">{sumText(h)}</span>
+            <span className="hsum num" title={runText(h) || undefined}>
+              {sumText(h)}
+              {hasRun(h) && <small>{h.run.now} подряд</small>}
+            </span>
           </div>
         ))}
         <NewHabit />
@@ -132,16 +153,23 @@ function Strips({ list, days, off }: Props) {
           <section key={h.id} className={`hrow ${h.ink}`}>
             <button type="button" className="hname" onClick={open}>
               <span className="t">{h.text}</span>
+              {hasRun(h) && <Run n={h.run.now} />}
               <span className="hsum num">{sumText(h)}</span>
             </button>
             {now && goes(h, today) && (
-              <button type="button" className="hc today" aria-pressed={on} aria-label={`${h.text}, сегодня`} onClick={() => desk.markHabit(h, today, !on)}>
-                <Box on={on} seed={`${h.id}@${today}`} />
+              <button
+                type="button"
+                className={`hc today${on ? ' on' : partOf(h, today) > 0 ? ' some' : ''}`}
+                aria-pressed={h.goal ? undefined : on}
+                aria-label={[`${h.text}, сегодня`, h.goal && amountText(...amountOf(h, today), h.goal.unit)].filter(Boolean).join(', ')}
+                onClick={() => void desk.tapHabit(h, today)}
+              >
+                <Box on={on} part={partOf(h, today)} seed={`${h.id}@${today}`} />
               </button>
             )}
-            <button type="button" className="hline" aria-label={`${h.text}: отмечено ${sumText(h)}. Открыть календарь`} onClick={open}>
+            <button type="button" className="hline" aria-label={[`${h.text}: отмечено ${sumText(h)}`, runText(h), 'Открыть календарь'].filter(Boolean).join('. ')} onClick={open}>
               {days.map((d) => (
-                <i key={d} className={`${cellClass(h, d, today, off(d))}${isDone(h, d) ? ' on' : ''}`} />
+                <i key={d} className={cellClass(h, d, today, off(d))} style={partOf(h, d) % 1 ? ({ '--p': `${Math.round(partOf(h, d) * 100)}%` } as CSSProperties) : undefined} />
               ))}
             </button>
           </section>
@@ -161,17 +189,17 @@ function Empty({ any, past }: { any: boolean; past: boolean }) {
         <p>{past ? 'В этом месяце привычек ещё не было.' : 'Привычек на этот месяц нет.'}</p>
       </div>
     );
-  const start = (text: string) => {
+  const start = (text: string, goal: Goal | null) => {
     setUsed([...used, text]);
-    void desk.act(`Привычка добавлена: ${text}`, () => api.habitSave(book.newId(), { text, ink: 'own', often: { days: EVERY }, remind: null }, null));
+    void desk.act(`Привычка добавлена: ${text}`, () => api.habitSave(book.newId(), { text, ink: 'own', often: { days: EVERY }, remind: null, goal }, null));
   };
   return (
     <div className="hempty">
       <p>То, что делаете каждый день или по дням недели: одна строка — одна привычка, одна клетка — один день. Отмечают их здесь и внизу страницы дня.</p>
       <div className="chips">
-        {IDEAS.filter((t) => !used.includes(t)).map((t) => (
-          <button key={t} type="button" className="chip" onClick={() => start(t)}>
-            {t}
+        {IDEAS.filter(([t]) => !used.includes(t)).map(([t, goal]) => (
+          <button key={t} type="button" className="chip" onClick={() => start(t, goal)}>
+            {goal ? `${t}, ${goal.n} ${goal.unit}` : t}
           </button>
         ))}
       </div>

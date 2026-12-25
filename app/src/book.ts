@@ -1,8 +1,9 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import { api, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Tag } from './api';
+import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Tag } from './api';
 import type { Day } from './dates';
+import { marked } from './habits';
 
 type Key = string;
 const SOMEDAY = 'someday';
@@ -187,13 +188,13 @@ export function useHabits(from: Day, to: Day): Habit[] | undefined {
 /** Привычка, которая уже есть на экране. */
 export const findHabit = (id: string): Habit | undefined => [...habits.values()].flat().find((h) => h.id === id);
 /** Отметка видна сразу, не дожидаясь ядра. */
-export function patchHabit(id: string, day: Day, on: boolean) {
+export function patchHabit(id: string, day: Day, amount: Amount) {
   for (const [k, list] of habits) {
     const [from, to] = parseSpan(k);
     if (day < from || day > to) continue;
     habits.set(
       k,
-      list.map((h) => (h.id === id ? { ...h, done: on ? [...h.done, day] : h.done.filter((d) => d !== day) } : h)),
+      list.map((h) => (h.id === id ? marked(h, day, amount) : h)),
     );
   }
 }

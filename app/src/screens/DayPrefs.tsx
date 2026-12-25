@@ -1,12 +1,46 @@
-// «День»: когда начинается новый, часы шкалы, зачёркивать ли движением, подсказывать ли цвет по словам.
+// «День»: как разложена страница, когда начинается новый, часы шкалы, зачёркивать ли движением, подсказывать ли цвет по словам.
 import { api } from '../api';
 import { useNow } from '../book';
 import { useDeskContext } from '../desk';
-import { Cut } from '../ui';
+import { look } from '../looks';
+import { Cut, Icon, Seg } from '../ui';
 
 const STARTS = ['в полночь', 'в 1:00', 'в 2:00', 'в 3:00', 'в 4:00', 'в 5:00'];
 /** Шкала короче четырёх часов ни к чему. */
 const SHORT = 4;
+
+/** Знаки слева от строки — словами. */
+function Signs() {
+  const m = look().marks;
+  const rows: [string, string, string?][] = [
+    ['Дело', 'отметить — нажать на кружок или провести по тексту', m.ring],
+    ['Событие', 'совещание, поезд, командировка: его не отмечают', m.event],
+    ['Заметка', 'просто запись на этот день', m.dash],
+    ['Перенесено', 'справа написано, на какой день', m.arrow],
+    ['Вычеркнуто', 'делать уже не нужно', m.cross],
+    ['Главное', 'до трёх дел на день'],
+  ];
+  return (
+    <div className="signs">
+      <span className="small">Знаки слева от строки</span>
+      <dl>
+        {rows.map(([name, what, d]) => (
+          <div key={name}>
+            {d ? (
+              <svg viewBox="0 0 28 28" aria-hidden="true">
+                <path d={d} />
+              </svg>
+            ) : (
+              <Icon name="star" size={17} stroke={2} />
+            )}
+            <dt>{name}</dt>
+            <dd className="muted">{what}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 type Props = { strike: boolean; setStrike: (on: boolean) => void; guess: boolean; setGuess: (on: boolean) => void };
 
@@ -31,6 +65,21 @@ export default function DaySection({ strike, setStrike, guess, setGuess }: Props
   );
   return (
     <Cut id="day" title="День" hint={`${start ? `новый день ${STARTS[start]}` : 'с полуночи'}, шкала ${from}–${to}`}>
+      <div className="field">
+        <span>Страница дня</span>
+        <Seg
+          small
+          label="Страница дня"
+          value={desk.layout}
+          options={[
+            ['list', 'Одним списком'],
+            ['parts', 'По разделам'],
+          ]}
+          onChange={desk.setLayout}
+        />
+      </div>
+      <p className="small muted">По разделам — дела, события и заметки стоят отдельно. У каждого устройства своё.</p>
+      <Signs />
       <label className="field">
         <span>Новый день начинается</span>
         <select className="input" value={start} onChange={(e) => setStart(Number(e.target.value))}>

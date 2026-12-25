@@ -1,12 +1,13 @@
 // Привычка: имя, когда она нужна, напоминание и её календарь — здесь отмечают и пропущенный день.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, type Habit, type NewHabit, type Often } from '../api';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { api, type Goal, type Habit, type NewHabit, type Often } from '../api';
 import * as book from '../book';
 import { MONTH_NAMES, SHORT, WEEKDAYS, add, dayMonth, daysIn, make, parts, plural, stepMonth, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
-import { EVERY, isDone, sumText, wanted } from '../habits';
+import { EVERY, STEPS, amountOf, amountText, isDone, partOf, runText, stepFor, sumText, wanted } from '../habits';
 import { gridOf } from '../page/MiniMonth';
 import { Icon, Seg } from '../ui';
+import { Counter } from './Count';
 import { Sheet } from './Sheet';
 
 type How = 'every' | 'days' | 'times';
@@ -22,7 +23,7 @@ export function HabitSheet({ id: given, text = '' }: { id: string | null; text?:
   const { today } = desk;
   const [id] = useState(() => given ?? book.newId());
   const was = given ? book.findHabit(given) : undefined;
-  const [h, setH] = useState<NewHabit>(() => (was ? { text: was.text, ink: was.ink, often: was.often, remind: was.remind } : { text, ink: 'own', often: { days: EVERY }, remind: null }));
+  const [h, setH] = useState<NewHabit>(() => (was ? { text: was.text, ink: was.ink, often: was.often, remind: was.remind, goal: was.goal } : { text, ink: 'own', often: { days: EVERY }, remind: null, goal: null }));
   const [how, setHow] = useState<How>(howOf(h.often));
   const [session] = useState(() => `habit-${id}-${Date.now()}`);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +130,7 @@ export function HabitSheet({ id: given, text = '' }: { id: string | null; text?:
           </div>
         )}
       </div>
+      <GoalField goal={h.goal} onChange={(goal) => put({ goal })} />
       <div className="card-row habit-row">
         <label className="field">
           <span>Напомнить</span>
@@ -183,6 +185,81 @@ export function HabitSheet({ id: given, text = '' }: { id: string | null; text?:
   );
 }
 
+/** Сколько за день: просто сделать или столько-то стаканов, страниц, минут. */
+function GoalField({ goal, onChange }: { goal: Goal | null; onChange: (g: Goal | null) => void }) {
+  const [n, setN] = useState(goal ? String(goal.n) : '');
+  const [unit, setUnit] = useState(goal?.unit ?? '');
+  const field = useRef<HTMLInputElement>(null);
+  const set = (p: Partial<Goal>) => {
+    if (!goal) return;
+    const next = { ...goal, ...p };
+    // Шаг подбирается сам, пока его не поменяли руками.
+    if (p.n && goal.step === stepFor(goal.n)) next.step = stepFor(p.n);
+    onChange(next);
+  };
+  const number = (text: string) => {
+    const digits = text.replace(/\D/g, '').slice(0, 6);
+    setN(digits);
+    if (Number(digits) > 0) set({ n: Number(digits) });
+  };
+  const at = goal ? STEPS.indexOf(goal.step) : 0;
+  const steps = STEPS.filter((s) => !goal || s <= Math.max(1, goal.n));
+  return (
+    <div className="field">
+      <span>Сколько за день</span>
+      <div className="chips" role="group" aria-label="Сколько за день">
+        <button type="button" className={`chip${goal ? '' : ' sel'}`} aria-pressed={!goal} onClick={() => goal && onChange(null)}>
+          Просто сделать
+        </button>
+        <button
+          type="button"
+          className={`chip${goal ? ' sel' : ''}`}
+          aria-pressed={!!goal}
+          onClick={() => {
+            if (goal) return;
+            const many = Number(n) || 8;
+            setN(String(many));
+            onChange({ n: many, unit, step: stepFor(many) });
+            window.setTimeout(() => field.current?.select());
+          }}
+        >
+          Количество
+        </button>
+      </div>
+      {goal && (
+        <>
+          <div className="goal-row">
+            <input ref={field} className="num" inputMode="numeric" aria-label="Сколько" value={n} onChange={(e) => number(e.target.value)} onBlur={() => setN(String(goal.n))} />
+            <input
+              className="goal-unit"
+              placeholder="стаканов, страниц, минут"
+              aria-label="Чего"
+              maxLength={24}
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              onBlur={() => unit.trim() !== goal.unit && set({ unit: unit.trim() })}
+            />
+          </div>
+          {steps.length > 1 && (
+            <div className="goal-step">
+              <span className="stepper">
+                <button type="button" aria-label="Меньше за нажатие" disabled={at < 1} onClick={() => set({ step: STEPS[at - 1] })}>
+                  <Icon name="minus" size={20} stroke={2} />
+                </button>
+                <span className="num stepper-n">{goal.step}</span>
+                <button type="button" aria-label="Больше за нажатие" disabled={at >= steps.length - 1} onClick={() => set({ step: STEPS[at + 1] })}>
+                  <Icon name="plus" size={20} stroke={2} />
+                </button>
+              </span>
+              <span>за одно нажатие</span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Месяц одной привычки: клетки в размер пальца. */
 function HabitMonth({ habit }: { habit: Habit }) {
   const desk = useDeskContext();
@@ -193,14 +270,27 @@ function HabitMonth({ habit }: { habit: Habit }) {
   const list = book.useHabits(a, b);
   const sums = book.useDays(a, b);
   // Привычка могла начаться позже этого месяца: тогда ядро о ней не говорит, а отметить день можно.
-  const h: Habit = list?.find((x) => x.id === habit.id) ?? { ...habit, done: [], plan: 0 };
+  const h: Habit = list?.find((x) => x.id === habit.id) ?? { ...habit, done: [], counts: [], plan: 0 };
+  // Где считают, день сначала выбирают: число — под календарём.
+  const [picked, setPicked] = useState(today);
+  const there = parts(picked).y === y && parts(picked).m === m;
   const cell = (d: Day) => {
     if (parts(d).m !== m) return <span key={d} />;
     const on = isDone(h, d);
     const no = d > today || !!(h.until && d > h.until);
-    const cls = ['hm', on && 'on', (sums.get(d)?.off ?? weekday(d) > 4) && 'off', d === today && 'today', !wanted(h, d) && 'free'].filter(Boolean).join(' ');
+    const part = partOf(h, d);
+    const cls = ['hm', on ? 'on' : part > 0 && 'some', h.goal && d === picked && 'sel', (sums.get(d)?.off ?? weekday(d) > 4) && 'off', d === today && 'today', !wanted(h, d) && 'free'].filter(Boolean).join(' ');
     return (
-      <button key={d} type="button" className={cls} disabled={no} aria-pressed={on} aria-label={`${dayMonth(d)}, ${WEEKDAYS[weekday(d)]}`} onClick={() => desk.markHabit(h, d, !on)}>
+      <button
+        key={d}
+        type="button"
+        className={cls}
+        style={on || !part ? undefined : ({ '--p': `${Math.round(part * 100)}%` } as CSSProperties)}
+        disabled={no}
+        aria-pressed={h.goal ? d === picked : on}
+        aria-label={[dayMonth(d), WEEKDAYS[weekday(d)], h.goal && amountText(...amountOf(h, d), h.goal.unit)].filter(Boolean).join(', ')}
+        onClick={() => (h.goal ? setPicked(d) : void desk.tapHabit(h, d))}
+      >
         <span className="num">{parts(d).d}</span>
       </button>
     );
@@ -227,6 +317,18 @@ function HabitMonth({ habit }: { habit: Habit }) {
         ))}
         {gridOf(y, m).map(cell)}
       </div>
+      {h.goal && there && !(h.until && picked > h.until) && (
+        <div className="hm-count">
+          <span className="small">{picked === today ? 'Сегодня' : dayMonth(picked)}</span>
+          <Counter key={picked} habit={h} day={picked} />
+        </div>
+      )}
+      {runText(habit) && (
+        <p className="habit-run">
+          <Icon name="flame" size={18} />
+          {runText(habit)}
+        </p>
+      )}
     </div>
   );
 }

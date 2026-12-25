@@ -13,14 +13,23 @@ import { Strike } from './Strike';
 /** Кнопка не забирает фокус у строки, в которой пишут. */
 export const keepFocus = (e: MouseEvent) => e.preventDefault();
 
+/** Что значит знак: событие и заметку не отмечают, поэтому по нажатию «Доска» говорит, что это. */
+const SIGNS = {
+  event: 'Событие — его не отмечают',
+  note: 'Заметка — просто запись на этот день',
+  moved: 'Дело перенесли: справа — куда',
+};
+
 /** Знак слева: у дела — кнопка, у события, заметки и следа — просто рисунок. */
 export function MarkButton({ line, onToggle }: { line: Data; onToggle: () => void }) {
+  const desk = useDeskContext();
   const m = look().marks;
   const on = line.state === 'done';
   if (line.kind !== 'task' || line.moved) {
     const [d, cls] = line.moved ? [m.arrow, 'arrow'] : line.kind === 'note' ? [m.dash, 'note'] : [m.event, 'event'];
+    const said = SIGNS[line.moved ? 'moved' : line.kind === 'note' ? 'note' : 'event'];
     return (
-      <span className="mark still">
+      <span className="mark still" title={said} onMouseDown={keepFocus} onClick={() => desk.say(said)}>
         <svg viewBox="0 0 28 28" aria-hidden="true">
           <path className={cls} d={d} />
         </svg>

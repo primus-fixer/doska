@@ -1,14 +1,16 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, isMobileApp, type Done, type Habit, type Ink, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
+import { api, isMobileApp, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
+import { amountOf, amountText, isDone } from './habits';
 import type { StrikeApi } from './page/Strike';
 import { toPhoto } from './photos';
 
 export type Tab = 'day' | 'week' | 'month' | 'someday' | 'search' | 'settings';
-/** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая),
+/** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
+ * сколько сделано за день,
  * `photos` — снимки строки на весь экран (`back` — открыли из карточки, туда и вернуться). */
 export type Sheet =
   | { type: 'card'; id: string; fresh?: Line }
@@ -19,19 +21,20 @@ export type Sheet =
   | { type: 'set'; pack: Pack }
   | { type: 'pack'; pack: Pack | null }
   | { type: 'habit'; id: string | null; text?: string }
+  | { type: 'count'; id: string; day: Day }
   | { type: 'photos'; line: Line; at: number; back?: boolean }
   | { type: 'print'; what: Printed };
 /** Что печатают. */
 export type Printed = 'day' | 'week';
 /** Сообщение внизу: `undo` — номер действия для «Вернуть», `open` — открыть страницу, куда всё ушло, `next` — у повтора
- * поменяли один день: то же самое и у следующих. */
-export type Toast = { text: string; undo?: number | null; open?: () => void; next?: () => void };
-/** Куда попадёт дело, которое тащат: час на шкале, место в списке или просто день. */
-export type Over = { day: Day | null; min?: number; index?: number; before?: string | null; end?: boolean };
+ * поменяли один день: то же самое и у следующих, `more` — ещё одна кнопка. */
+export type Toast = { text: string; undo?: number | null; open?: () => void; next?: () => void; more?: [string, () => void] };
+/** Куда попадёт дело, которое тащат: час на шкале, место в списке или просто день; `part` — раздел страницы. */
+export type Over = { day: Day | null; min?: number; index?: number; before?: string | null; end?: boolean; part?: Kind };
 export type Drag = { line: Line; w: number; over: Over | null };
 /** Строка, которую пишут. `draft` — она новая и ещё не записана; `hold` — строки над ней: пока пишут, она не прыгает;
- * `got` — что из неё понятно, `bare` — остановились, а кроме даты и времени ничего нет. */
-export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[]; got: Read | null; bare: boolean };
+ * `got` — что из неё понятно, `bare` — остановились, а кроме даты и времени ничего нет; `part` — в каком разделе её начали. */
+export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[]; got: Read | null; bare: boolean; part: Kind };
 export type Turn = -1 | 0 | 1;
 
 type Session = {
@@ -121,6 +124,8 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
   // День, который был сегодняшним, когда страницу открыли: наступил новый — скажем, но сами не перелистнём.
   const [seen, setSeen] = useState<Day>(today);
   const [view, setViewState] = useState<'list' | 'hours'>(() => (stored('doska.view', 'list') === 'hours' ? 'hours' : 'list'));
+  /** Страница дня: одним списком или по разделам — дела, события, заметки. */
+  const [layout, setLayoutState] = useState<'list' | 'parts'>(() => (stored('doska.page', 'list') === 'parts' ? 'parts' : 'list'));
   const [week, setWeek] = useState<Day>(() => (today ? monday(today) : ''));
   const [month, setMonth] = useState(() => ({ y: 0, m: 1 }));
   const [picked, setPicked] = useState<Day>(today);
@@ -300,7 +305,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       timers: [],
     };
     const hold = saved ? above(on, line.id) : after ? [...above(on, after), after] : above(on, null);
-    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null, bare: false });
+    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null, bare: false, part: line.kind });
   };
 
   /** Правка готовой строки одним движением. У повтора — только у этого дня, а сообщение предлагает то же у следующих. */
@@ -325,6 +330,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     day: day || today,
     turn,
     view,
+    layout,
     week,
     month,
     picked,
@@ -355,6 +361,11 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       store('doska.view', v);
       setViewState(v);
     },
+    setLayout(v: 'list' | 'parts') {
+      desk.commit();
+      store('doska.page', v);
+      setLayoutState(v);
+    },
     setGrid(v: 'lines' | 'habits') {
       store('doska.month', v);
       setGridState(v);
@@ -365,11 +376,19 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setMonth({ y: parts(d).y, m: parts(d).m });
       desk.setGrid('habits');
     },
-    markHabit(h: Habit, d: Day, on: boolean) {
-      void desk.run(
-        () => api.habitMark(h.id, d, on),
-        () => book.patchHabit(h.id, d, on),
+    markHabit(h: Habit, d: Day, amount: Amount, key: string | null = null) {
+      return desk.run(
+        () => api.habitMark(h.id, d, amount, key),
+        () => book.patchHabit(h.id, d, amount),
       );
+    },
+    /** Нажали на клетку: обычная привычка отмечена или нет, а где считают — стало больше на одно нажатие. */
+    async tapHabit(h: Habit, d: Day) {
+      const [n, of] = amountOf(h, d);
+      if (!h.goal) return void desk.markHabit(h, d, { n: isDone(h, d) ? 0 : of });
+      const { step, unit } = h.goal;
+      const done = await desk.markHabit(h, d, { by: step });
+      if (done) say({ text: `${h.text}: ${amountText(n + step, of, unit)}`, undo: done.undo, more: ['Другое число', () => desk.openSheet({ type: 'count', id: h.id, day: d })] });
     },
     go(next: Tab) {
       desk.commit();
@@ -524,6 +543,19 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
           });
         } else if (over.end) {
           if (line.day !== over.day) await desk.put(line, over.day);
+        } else if (over.part && over.part !== line.kind) {
+          // Перетащили в другой раздел — это уже дело, событие или заметка.
+          if (line.until) return;
+          const { part } = over;
+          await alter(
+            line,
+            async (next, key) => {
+              const done = await api.lineChange(line.id, { kind: part }, next, key);
+              if (!next && !line.time) await api.lineSend([line.id], over.day, over.before ? { before: over.before } : 'end', key);
+              return done;
+            },
+            { text: { task: 'Теперь это дело', event: 'Теперь это событие', note: 'Теперь это заметка' }[part] },
+          );
         } else if (line.day !== over.day) {
           await alter(line, send(line, over.day, over.before ? { before: over.before } : 'end'), { text: `Перенесено: ${whenText(over.day, today)}`, once: !over.day });
         } else if (line.time) say('Дела со временем стоят по часам: время меняется на шкале или в карточке');
@@ -641,8 +673,9 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       // Строка ушла на другой день — следующая встаёт на её место.
       const gone = !!got?.day && got.day !== line.day;
       const after = gone ? s.after : line.time || line.top || line.until || got?.time || got?.top || got?.until ? null : id;
+      const part = tab === 'day' && layout === 'parts' ? edit?.part : undefined;
       desk.commit(id);
-      desk.add(line.day, after);
+      desk.add(line.day, after, part && { kind: part });
     },
   };
   return desk;

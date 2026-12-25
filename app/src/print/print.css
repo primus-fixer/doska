@@ -313,6 +313,60 @@
   stroke-width: 1.7;
 }
 
+/* Где считают — клетка на каждое нажатие, рядом — сколько всего. */
+.pp-ticks {
+  display: flex;
+  gap: 0.3mm;
+}
+
+.pp-ticks .box {
+  width: calc(var(--ps) * 0.5);
+  height: calc(var(--ps) * 0.5);
+}
+
+:is(.pp-habits, .pw-habits) small {
+  margin-left: 0.4em;
+  color: var(--pp-ink2);
+  font-family: 'Golos Text', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: calc(var(--ps) * 0.36 / var(--z));
+  font-weight: 400;
+}
+
+.pp-habits small {
+  margin-left: 0;
+}
+
+.pw-habits small {
+  font-size: calc(var(--hs) * 0.44 / var(--z));
+}
+
+/* Разделы внизу листа: события и заметки. */
+
+.pp-low {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+}
+
+.pp-low::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 0.25mm solid var(--pp-cell);
+}
+
+.pp-title {
+  display: block;
+  height: var(--ps);
+  font-family: var(--display);
+  font-size: calc(var(--ps) * 0.46 / var(--z));
+  font-weight: 500;
+  line-height: calc(var(--ps) * 1.16 / var(--lz));
+  color: var(--pp-ink);
+}
+
 /* Шкала дня. */
 
 .pp-hours {
@@ -356,9 +410,10 @@
   display: block;
   overflow: hidden;
   font-family: var(--pp-font);
-  font-size: calc(var(--pp-size) * 0.9 / var(--z));
+  /* Полчаса на мелком листе ниже строки: буквы — по высоте дела. */
+  font-size: calc(min(var(--pp-size) * 0.9, var(--h)) / var(--z));
   font-weight: var(--pp-weight);
-  line-height: calc(5.6mm / var(--lz));
+  line-height: calc(min(5.6mm, var(--h) * 0.95) / var(--lz));
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -127,6 +127,12 @@ export type Planned = { day: Day; until: Day | null; time: string | null; kind: 
 
 /** Когда привычка нужна: в какие дни недели (1 — понедельник; все семь — каждый день) или сколько раз в неделю. */
 export type Often = { days: number[] } | { times: number };
+/** Сколько нужно за день: «8 стаканов». Одно нажатие прибавляет `step`. */
+export type Goal = { n: number; unit: string; step: number };
+/** Сколько сделано за день и сколько было нужно тогда: цель могли поменять. */
+export type Count = { day: Day; n: number; of: number };
+/** Отметка: прибавить столько-то или поставить ровно столько; 0 — не сделано. */
+export type Amount = { by: number } | { n: number };
 /** Привычка за дни, о которых спросили. */
 export type Habit = {
   id: string;
@@ -135,15 +141,21 @@ export type Habit = {
   often: Often;
   /** Во сколько напомнить, если к этому часу не отмечена; null — не напоминать. */
   remind: string | null;
+  /** Сколько за день; null — просто сделана или нет. */
+  goal: Goal | null;
   /** С какого дня она идёт и по какой; null — идёт и сейчас. */
   from: Day;
   until: Day | null;
-  /** Отмеченные дни. */
+  /** Дни, которые засчитаны. */
   done: Day[];
+  /** Сколько сделано по дням — у привычки с количеством. */
+  counts: Count[];
   /** Сколько раз она была нужна за эти дни по сегодняшний. */
   plan: number;
+  /** Серия: сколько раз подряд — дней, а у «4 раз в неделю» недель, — сейчас и в лучший раз. */
+  run: { now: number; best: number };
 };
-export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind'>;
+export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind' | 'goal'>;
 
 /** Лист для печати: `wide` — на боку. */
 export type Paper = { size: 'A4' | 'A5'; wide: boolean; mono: boolean };
@@ -236,7 +248,8 @@ const real = {
   habits: (from: Day, to: Day) => call<Habit[]>('habits', { from, to }),
   /** Новая или поправленная: сохранения одного окна возвращаются одним «Вернуть». */
   habitSave: (id: string, habit: NewHabit, session: string | null) => call<Done>('habit_save', { id, habit, session }),
-  habitMark: (id: string, day: Day, on: boolean) => call<Done>('habit_mark', { id, day, on }),
+  /** `session` — нажатия «+» подряд возвращаются одним «Вернуть». */
+  habitMark: (id: string, day: Day, amount: Amount, session: string | null = null) => call<Done>('habit_mark', { id, day, amount, session }),
   /** На место выше (-1) или ниже (1). */
   habitMove: (id: string, by: -1 | 1) => call<Done>('habit_move', { id, by }),
   /** Последний день; null — идёт дальше. */

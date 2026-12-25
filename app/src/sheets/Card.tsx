@@ -197,7 +197,9 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
         />
       )}
       <div className="card-row">
-        <Seg small label="Вид" value={line.kind} options={KINDS} onChange={(kind) => put({ kind, ...(kind === 'task' ? {} : { top: 0, state: null }), ...(kind === 'event' ? {} : { until: null }) }, { kind })} />
+        <div className="kinds">
+          <Seg small label="Вид" value={line.kind} options={KINDS} onChange={(kind) => put({ kind, ...(kind === 'task' ? {} : { top: 0, state: null }), ...(kind === 'event' ? {} : { until: null }) }, { kind })} />
+        </div>
         <Seg
           small
           label="Личное или рабочее"

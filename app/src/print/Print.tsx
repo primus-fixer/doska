@@ -16,7 +16,7 @@ import './print.css';
 
 type Prefs = Show & { size: Size };
 /** Пока не выбрали, лист — в том же оформлении, что и экран. */
-const first = (): Prefs => ({ size: 'A4', hours: true, more: true, habits: true, done: true, photos: false, mono: false, plain: !LOOKS[loadPrefs().look].hand });
+const first = (parts: boolean): Prefs => ({ size: 'A4', parts, hours: true, more: true, habits: true, done: true, photos: false, mono: false, plain: !LOOKS[loadPrefs().look].hand });
 /** Что выбрали сами: запоминается только это. */
 const chosen = (): Partial<Prefs> => {
   try {
@@ -40,7 +40,7 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
   const desk = useDeskContext();
   const [what, setWhat] = useState(asked);
   const [day, setDay] = useState(asked === 'week' ? (desk.week <= desk.today && desk.today <= add(desk.week, 6) ? desk.today : desk.week) : desk.day);
-  const [p, setP] = useState<Prefs>(() => ({ ...first(), ...chosen() }));
+  const [p, setP] = useState<Prefs>(() => ({ ...first(desk.layout === 'parts'), ...chosen() }));
   const week = monday(day);
   const days = what === 'week' ? Array.from({ length: 7 }, (_, i) => add(week, i)) : [day];
   const pages = usePages(days);
@@ -145,6 +145,7 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
         <div className="field">
           <span>Показать</span>
           <div className="chips">
+            {!wide && chip('parts', 'По разделам')}
             {!wide && chip('hours', 'По часам')}
             {chip('done', 'Сделанное')}
             {chip('more', 'Подпункты и заметки')}

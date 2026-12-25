@@ -18,6 +18,7 @@ import Settings from './screens/Settings';
 import SomedayScreen from './screens/Someday';
 import WeekScreen from './screens/Week';
 import { CardSheet } from './sheets/Card';
+import { CountSheet } from './sheets/Count';
 import { JumpSheet, PickSheet } from './sheets/Days';
 import { HabitSheet } from './sheets/Habit';
 import { PhotosView, hasCamera } from './sheets/Photos';
@@ -127,9 +128,13 @@ function Message({ toast }: { toast: Toast }) {
       const el = box.current;
       if (!el) return;
       el.classList.remove('up');
+      el.style.removeProperty('--lift');
       const line = document.querySelector('.entry.editing')?.getBoundingClientRect();
-      const { top, left, right } = el.getBoundingClientRect();
+      const { top, left, right, bottom } = el.getBoundingClientRect();
       el.classList.toggle('up', !!line && line.bottom > top - 4 && line.right > left && line.left < right);
+      // Клетки привычек остаются под пальцем: «+1» нажимают и несколько раз подряд.
+      const strip = document.querySelector('.habits')?.getBoundingClientRect();
+      if (!line && strip && bottom > strip.top && top < strip.bottom && right > strip.left && left < strip.right) el.style.setProperty('--lift', `${strip.top - bottom - 8}px`);
     };
     place();
     // Список мог подвинуться, чтобы показать новую строку.
@@ -144,13 +149,16 @@ function Message({ toast }: { toast: Toast }) {
   return (
     <div className="toast with-action" role="status" ref={box}>
       <span>{toast.text}</span>
-      {toast.open &&
-        button('Открыть', () => {
-          desk.hush();
-          toast.open!();
-        })}
-      {toast.next && button('И следующие', toast.next)}
-      {toast.undo != null && button('Вернуть', () => void desk.undo(toast.undo!))}
+      <div className="toast-acts">
+        {toast.open &&
+          button('Открыть', () => {
+            desk.hush();
+            toast.open!();
+          })}
+        {toast.next && button('И следующие', toast.next)}
+        {toast.more && button(...toast.more)}
+        {toast.undo != null && button('Вернуть', () => void desk.undo(toast.undo!))}
+      </div>
     </div>
   );
 }
@@ -547,6 +555,7 @@ export default function App() {
         {!locked && sheet?.type === 'set' && <SetSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'pack' && <PackSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'habit' && <HabitSheet key={sheet.id} id={sheet.id} text={sheet.text} />}
+        {!locked && sheet?.type === 'count' && <CountSheet id={sheet.id} day={sheet.day} />}
         {!locked && sheet?.type === 'print' && <PrintSheet what={sheet.what} />}
         {!locked && sheet?.type === 'photos' && <PhotosView key={sheet.line.id} line={sheet.line} at={sheet.at} />}
         {!locked && sheet?.type === 'keys' && <KeysSheet groups={KEYS} onClose={desk.closeSheet} />}

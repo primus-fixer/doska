@@ -1,13 +1,14 @@
 // Привычки и фото для демо в браузере — проще, чем в ядре (`doska_core::habits` и `photos`).
-import type { Done, Habit, NewHabit, NewPhoto } from './api';
+import type { Amount, Done, Habit, NewHabit, NewPhoto } from './api';
 import { act, state, today } from './demoBook';
 import { samplePhoto, type HabitRow } from './demoSamples';
-import { add, diff, weekday, type Day } from './dates';
+import { add, diff, monday, weekday, type Day } from './dates';
 
 const inRange = (d: Day, from: Day, to: Day) => from <= d && d <= to;
 const wanted = (h: HabitRow, d: Day) => 'times' in h.often || h.often.days.includes(weekday(d) + 1);
 /** Начало — день, когда завели, или первая отметка, если её поставили раньше. */
-const startOf = (h: HabitRow) => h.marks.reduce((a, d) => (d < a ? d : a), h.from);
+const startOf = (h: HabitRow) => h.marks.reduce((a, { day }) => (day < a ? day : a), h.from);
+const doneOf = (h: HabitRow) => h.marks.filter((m) => m.n >= m.of).map((m) => m.day);
 
 /** Сколько раз привычка была нужна с `from` по `to`, но не позже сегодняшнего дня. */
 function planOf(h: HabitRow, from: Day, to: Day): number {
@@ -19,24 +20,60 @@ function planOf(h: HabitRow, from: Day, to: Day): number {
   return Array.from({ length: days }, (_, i) => add(a, i)).filter((d) => wanted(h, d)).length;
 }
 
+/** Серия. Сегодня ещё не кончилось и её не прерывает; пропущенный день покрывает лишняя отметка той же недели: тренировку
+ * перенесли. У «4 раз в неделю» считаются недели. */
+function runOf(h: HabitRow): Habit['run'] {
+  const done = new Set(doneOf(h));
+  const end = [today(), h.until ?? today()].sort()[0];
+  let [now, best] = [0, 0];
+  const hit = (ok: boolean, over: boolean) => {
+    if (ok) best = Math.max(best, ++now);
+    else if (over) now = 0;
+  };
+  for (let w = monday(startOf(h)); w <= end; w = add(w, 7)) {
+    const days = Array.from({ length: 7 }, (_, i) => add(w, i)).filter((d) => d >= startOf(h) && d <= end);
+    if ('times' in h.often) hit(days.filter((d) => done.has(d)).length >= h.often.times, add(w, 6) < today());
+    else {
+      let extra = days.filter((d) => done.has(d) && !wanted(h, d)).length;
+      for (const d of days.filter((x) => wanted(h, x))) hit(done.has(d) || (d < today() && extra-- > 0), d < today());
+    }
+  }
+  return { now: h.until && h.until < today() ? 0 : now, best };
+}
+
 const edit = (f: (list: HabitRow[]) => HabitRow[], session: string | null = null): Promise<Done> =>
   act(session, () => {
     const s = state();
     s.habits = f(s.habits);
   });
-const change = (id: string, f: (h: HabitRow) => HabitRow) => edit((list) => list.map((h) => (h.id === id ? f(h) : h)));
+const change = (id: string, f: (h: HabitRow) => HabitRow, session: string | null = null) => edit((list) => list.map((h) => (h.id === id ? f(h) : h)), session);
+/** Цель поменяли сегодня: сегодняшний день считается по новой, прошлые — как было. */
+const regoal = (h: HabitRow): HabitRow => ({ ...h, marks: h.marks.map((m) => (m.day === today() ? { ...m, of: h.goal?.n ?? 1 } : m)) });
 
 export const demoHabits = {
   habits: async (from: Day, to: Day): Promise<Habit[]> =>
     state()
-      .habits.filter((h) => (startOf(h) <= to && (!h.until || h.until >= from)) || h.marks.some((d) => inRange(d, from, to)))
-      .map(({ marks, ...h }) => ({ ...h, done: marks.filter((d) => inRange(d, from, to)).sort(), plan: planOf({ ...h, marks }, from, to) })),
+      .habits.filter((h) => (startOf(h) <= to && (!h.until || h.until >= from)) || h.marks.some((m) => inRange(m.day, from, to)))
+      .map((h) => {
+        const { marks, ...rest } = h;
+        const here = marks.filter((m) => inRange(m.day, from, to));
+        return { ...rest, done: doneOf({ ...h, marks: here }).sort(), counts: here.filter((m) => m.of > 1), plan: planOf(h, from, to), run: runOf(h) };
+      }),
   habitSave: (id: string, h: NewHabit, session: string | null) => {
     const text = h.text.trim();
     if (!text) return Promise.reject('Назовите привычку');
-    return edit((list) => (list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? { ...x, ...h, text } : x)) : [...list, { ...h, id, text, from: today(), until: null, marks: [] }]), session);
+    return edit((list) => (list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? regoal({ ...x, ...h, text }) : x)) : [...list, { ...h, id, text, from: today(), until: null, marks: [] }]), session);
   },
-  habitMark: (id: string, day: Day, on: boolean) => change(id, (h) => ({ ...h, marks: on ? [...new Set([...h.marks, day])] : h.marks.filter((d) => d !== day) })),
+  habitMark: (id: string, day: Day, amount: Amount, session: string | null = null) =>
+    change(
+      id,
+      (h) => {
+        const was = h.marks.find((m) => m.day === day);
+        const n = Math.max(0, 'by' in amount ? (was?.n ?? 0) + amount.by : amount.n);
+        return { ...h, marks: [...h.marks.filter((m) => m.day !== day), ...(n ? [{ day, n, of: was?.of ?? h.goal?.n ?? 1 }] : [])] };
+      },
+      session,
+    ),
   habitMove: (id: string, by: -1 | 1) =>
     edit((list) => {
       const at = list.findIndex((h) => h.id === id);

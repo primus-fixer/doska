@@ -22,4 +22,5 @@ export const EXACT: Marks = {
   event: 'M14 8.5l5.5 5.5-5.5 5.5L8.5 14z',
   box: 'M9 5h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z',
   fill: ['M9.8 14.4l2.9 2.9 5.6-6'],
+  level: true,
 };

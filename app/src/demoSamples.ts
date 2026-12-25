@@ -1,21 +1,26 @@
 // Привычки и снимки, с которыми открывается демо в браузере. Снимки рисуются на месте, когда их попросили.
-import type { NewHabit, Often, Photo } from './api';
+import type { Count, NewHabit, Often, Photo } from './api';
 import { add, diff, weekday, type Day } from './dates';
 
 /* ---------- Привычки ---------- */
 
-export type HabitRow = NewHabit & { id: string; from: Day; until: Day | null; marks: Day[] };
+export type HabitRow = NewHabit & { id: string; from: Day; until: Day | null; marks: Count[] };
 
 const EVERY = [1, 2, 3, 4, 5, 6, 7];
-/** Отметки «как в жизни»: с этой долей, одни и те же при каждом открытии. */
-function lived(from: Day, to: Day, often: Often, share: number, seed: number): Day[] {
+/** Отметки «как в жизни»: с этой долей, одни и те же при каждом открытии. Где считают — не вышло, так сколько-то сделано. */
+function lived(from: Day, to: Day, often: Often, share: number, seed: number, of: number): Count[] {
   let h = seed;
   const next = () => {
     h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x6d2b79f5;
     const t = Math.imul(h ^ (h >>> 13), 3266489909);
     return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
   };
-  return Array.from({ length: diff(from, to) + 1 }, (_, i) => add(from, i)).filter((d) => next() < share && (!('days' in often) || often.days.includes(weekday(d) + 1)));
+  return Array.from({ length: diff(from, to) + 1 }, (_, i) => add(from, i)).flatMap((day) => {
+    const [ok, some] = [next() < share, next()];
+    if ('days' in often && !often.days.includes(weekday(day) + 1)) return [];
+    const n = ok ? of : Math.floor(some * of);
+    return n ? [{ day, n, of }] : [];
+  });
 }
 
 export function sampleHabits(now: Day): HabitRow[] {
@@ -26,21 +31,23 @@ export function sampleHabits(now: Day): HabitRow[] {
     ink: 'own',
     often,
     remind: null,
+    goal: null,
     from,
     until: null,
-    marks: lived(from, add(now, -1), often, share, n * 7919),
+    marks: lived(from, add(now, -1), often, share, n * 7919, more.goal?.n ?? 1),
     ...more,
   });
   const list = [
     row(1, 'Зарядка', { days: EVERY }, 0.74),
-    row(2, 'Вода', { days: EVERY }, 0.86, { remind: '16:00' }),
-    row(3, 'Читать 20 минут', { days: EVERY }, 0.62),
+    row(2, 'Вода', { days: EVERY }, 0.86, { remind: '16:00', goal: { n: 8, unit: 'стаканов', step: 1 } }),
+    row(3, 'Читать', { days: EVERY }, 0.62, { goal: { n: 20, unit: 'страниц', step: 5 } }),
     row(4, 'Английский', { days: [1, 3, 5] }, 0.8),
     row(5, 'Прогулка', { times: 4 }, 0.5),
     row(6, 'Разобрать почту', { days: [1, 2, 3, 4, 5] }, 0.9, { ink: 'work' }),
   ];
-  // Сегодня уже отмечено одно.
-  list[1].marks.push(now);
+  // Сегодня уже что-то сделано.
+  list[1].marks.push({ day: now, n: 3, of: 8 });
+  list[5].marks.push({ day: now, n: 1, of: 1 });
   return list;
 }
 

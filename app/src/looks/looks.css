@@ -225,7 +225,7 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .searchbox > .chips),
+[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
@@ -269,7 +269,7 @@
 }
 
 /* Нажатое и главное — заштриховано: сплошная заливка мелом мешала бы читать надпись. */
-[data-byhand] .page :is(.btn.primary, .seg button.on) {
+[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on) {
   background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 23%, transparent) 0 3px, color-mix(in srgb, var(--ink) 7%, transparent) 3px 8px);
   color: var(--ink);
 }
