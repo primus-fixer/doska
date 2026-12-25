@@ -21,6 +21,9 @@ type Props = {
   /** Зачёркивать движением по тексту. */
   strike: boolean;
   setStrike: (on: boolean) => void;
+  /** Подсказывать цвет по словам. */
+  guess: boolean;
+  setGuess: (on: boolean) => void;
   /** Вход по PIN-коду и отпечатку. */
   security: Security;
 };
@@ -33,7 +36,7 @@ const METHOD: Record<string, string> = {
 };
 
 /** Настройки — один экран из разделов под катом. */
-export default function Settings({ prefs, setPrefs, theme, strike, setStrike, security }: Props) {
+export default function Settings({ prefs, setPrefs, theme, strike, setStrike, guess, setGuess, security }: Props) {
   const desk = useDeskContext();
   const [about, setAbout] = useState<About | null>(null);
   useEffect(() => {
@@ -48,7 +51,7 @@ export default function Settings({ prefs, setPrefs, theme, strike, setStrike, se
       <div className="stack settings">
         <h1 className="screen-title">Настройки</h1>
         <LookSection prefs={prefs} setPrefs={setPrefs} theme={theme} />
-        <DaySection strike={strike} setStrike={setStrike} />
+        <DaySection strike={strike} setStrike={setStrike} guess={guess} setGuess={setGuess} />
         <SecuritySection sec={security} />
         <WifiSection onSynced={reload} />
         <CloudSection />

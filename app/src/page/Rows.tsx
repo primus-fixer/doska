@@ -8,11 +8,15 @@ import { look } from '../looks';
 import { Icon } from '../ui';
 import { LineRow } from './Line';
 
+/** Строка, которую пишут: цветом, который понятен из её слов. */
+export const shown = (line: Line, edit: Edit): Line => (edit.got?.ink ? { ...line, ink: edit.got.ink } : line);
+
 /** Строка, которую пишут, стоит там же, где её начали: под теми же строками, даже если время ставит её в другое место. */
 function held(lines: Line[], edit: Edit): Line[] {
-  const mine = lines.find((l) => l.id === edit.id && !l.moved) ?? edit.draft;
-  if (!mine) return lines;
-  const rest = lines.filter((l) => l !== mine);
+  const line = lines.find((l) => l.id === edit.id && !l.moved) ?? edit.draft;
+  if (!line) return lines;
+  const rest = lines.filter((l) => l !== line);
+  const mine = shown(line, edit);
   for (let i = edit.hold.length - 1; i >= 0; i--) {
     const at = rest.findIndex((l) => l.id === edit.hold[i]);
     if (at >= 0) return [...rest.slice(0, at + 1), mine, ...rest.slice(at + 1)];

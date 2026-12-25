@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, KeysSheet, LockScreen, PinFlow, UpdateNotice, keyHint, openMenu, overlayOpen, store, stored, typing, useAndroidBack, useKeys, type KeyGroup, type MenuItem, type PinMode } from '@primus-fixer/kit/ui';
-import { api, LOCKED, message, type Line, type LockStatus } from './api';
+import { api, LOCKED, message, type Ink, type Line, type LockStatus } from './api';
 import * as book from './book';
 import { add, type Day } from './dates';
-import { DeskContext, useDesk, type Desk, type Tab } from './desk';
+import { DeskContext, useDesk, useDeskContext, type Desk, type Tab, type Toast } from './desk';
 import { tintBars, watchKeyboard } from './fit';
 import { applyLook, loadPrefs, type LookPrefs } from './looks';
 import { useGestures, type GestureOptions } from './page/gestures';
+import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
 import DayScreen from './screens/Day';
 import MonthScreen from './screens/Month';
@@ -77,21 +78,60 @@ function lineMenu(desk: Desk, l: Line, day: Day | null): MenuItem[] {
   const { today } = desk;
   const tomorrow = add(today, 1);
   const task = l.kind === 'task';
+  const ink: Ink = l.ink === 'own' ? 'work' : 'own';
   const when = (on: boolean, item: MenuItem): MenuItem[] => (on ? [item] : []);
   return [
     { label: 'Подробнее', icon: 'lines', run: () => desk.openSheet({ type: 'card', id: l.id }) },
     ...when(task, { label: l.state ? 'Вернуть в дела' : 'Сделано', icon: 'check', run: () => desk.toggle(l.id) }),
     ...when(task && !l.state, { label: 'Вычеркнуть', icon: 'x', run: () => desk.mark(l.id, 'dropped', 'Вычеркнуто') }),
     ...when(task && !!l.day, { label: l.top ? 'Убрать из главных' : 'Главное', icon: 'star', run: () => desk.star(l.id, !l.top) }),
-    { label: l.ink === 'own' ? 'Сделать рабочим' : 'Сделать личным', icon: 'pen', run: () => void desk.run(() => api.lineChange(l.id, { ink: l.ink === 'own' ? 'work' : 'own' }, null)) },
+    { label: ink === 'work' ? 'Сделать рабочим' : 'Сделать личным', icon: 'pen', run: () => void desk.alter(l, { ink }, { ink }) },
     'sep',
-    ...when(l.day !== today, { label: 'На сегодня', icon: 'day', run: () => desk.put(l.id, today) }),
-    ...when(l.day !== tomorrow, { label: 'На завтра', icon: 'arrow', run: () => desk.put(l.id, tomorrow) }),
+    ...when(l.day !== today, { label: 'На сегодня', icon: 'day', run: () => void desk.put(l, today) }),
+    ...when(l.day !== tomorrow, { label: 'На завтра', icon: 'arrow', run: () => void desk.put(l, tomorrow) }),
     { label: 'На день…', icon: 'calendar', run: () => desk.pickDay(l.id) },
-    ...when(!!l.day && !l.until, { label: 'Когда-нибудь', icon: 'someday', run: () => desk.put(l.id, null) }),
+    ...when(!!l.day && !l.until, { label: 'Когда-нибудь', icon: 'someday', run: () => void desk.put(l, null) }),
     'sep',
-    { label: 'Удалить', icon: 'trash', danger: true, run: () => desk.remove(l.id) },
+    { label: l.repeat ? 'Удалить только это' : 'Удалить', icon: 'trash', danger: true, run: () => desk.remove(l.id) },
+    ...when(!!l.repeat, { label: 'Удалить это и следующие', icon: 'trash', danger: true, run: () => desk.remove(l.id, true) }),
   ];
+}
+
+/** Сообщение внизу; закрыло бы строку, в которой пишут, — встаёт сверху. */
+function Message({ toast }: { toast: Toast }) {
+  const desk = useDeskContext();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = box.current;
+      if (!el) return;
+      el.classList.remove('up');
+      const line = document.querySelector('.entry.editing')?.getBoundingClientRect();
+      const { top, left, right } = el.getBoundingClientRect();
+      el.classList.toggle('up', !!line && line.bottom > top - 4 && line.right > left && line.left < right);
+    };
+    place();
+    // Список мог подвинуться, чтобы показать новую строку.
+    const later = requestAnimationFrame(place);
+    return () => cancelAnimationFrame(later);
+  }, [toast, desk.edit]);
+  const button = (label: string, onClick: () => void) => (
+    <button type="button" className="toast-btn" onMouseDown={keepFocus} onClick={onClick}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="toast with-action" role="status" ref={box}>
+      <span>{toast.text}</span>
+      {toast.open &&
+        button('Открыть', () => {
+          desk.hush();
+          toast.open!();
+        })}
+      {toast.next && button('И следующие', toast.next)}
+      {toast.undo != null && button('Вернуть', () => void desk.undo(toast.undo!))}
+    </div>
+  );
 }
 
 export default function App() {
@@ -105,6 +145,7 @@ export default function App() {
   const [prefs, setPrefsState] = useState<LookPrefs>(loadPrefs);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => applyLook(loadPrefs()));
   const [strike, setStrikeState] = useState(() => stored('doska.strike', '1') !== '0');
+  const [guess, setGuessState] = useState(() => stored('doska.guess', '1') !== '0');
   const wide = useWide();
   const screen = useRef<HTMLDivElement>(null);
 
@@ -143,7 +184,7 @@ export default function App() {
   // Ответ «locked» от любой команды — не сообщение, а экран входа.
   const sayRef = useRef<(t: string) => void>(() => undefined);
   const fail = useCallback((e: unknown) => (message(e) === LOCKED ? goLocked() : sayRef.current(message(e))), [goLocked]);
-  const desk = useDesk(wide, fail);
+  const desk = useDesk(wide, guess, fail);
   const say = useCallback((text: string) => (text === LOCKED ? goLocked() : sayRef.current(text)), [goLocked]);
   sayRef.current = desk.say;
   const live = useRef(desk);
@@ -332,6 +373,11 @@ export default function App() {
           store('doska.strike', on ? '1' : '0');
           setStrikeState(on);
         }}
+        guess={guess}
+        setGuess={(on) => {
+          store('doska.guess', on ? '1' : '0');
+          setGuessState(on);
+        }}
         security={security}
       />
     );
@@ -388,28 +434,7 @@ export default function App() {
           />
         )}
         <ContextMenu />
-        {toast && (
-          <div className="toast with-action" role="status">
-            <span>{toast.text}</span>
-            {toast.open && (
-              <button
-                type="button"
-                className="toast-btn"
-                onClick={() => {
-                  desk.hush();
-                  toast.open!();
-                }}
-              >
-                Открыть
-              </button>
-            )}
-            {toast.undo != null && (
-              <button type="button" className="toast-btn" onClick={() => void desk.undo(toast.undo!)}>
-                Вернуть
-              </button>
-            )}
-          </div>
-        )}
+        {toast && <Message toast={toast} />}
       </div>
     </DeskContext.Provider>
   );

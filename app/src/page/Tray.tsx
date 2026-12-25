@@ -1,12 +1,14 @@
-// Полочка под страницей: ручка в руке, а пока пишут — вид строки, время, главное, другой день, «Подробнее».
+// Полочка под страницей: ручка в руке, а пока пишут — вид строки, время, главное, другой день, «Подробнее» и то, что
+// понято из слов.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Ink, Kind } from '../api';
+import type { Ink, Kind, Read } from '../api';
 import * as book from '../book';
 import { clock, toMin, toTime } from '../dates';
 import { useDeskContext } from '../desk';
 import { look } from '../looks';
 import { Icon, Seg } from '../ui';
 import { keepFocus } from './Line';
+import { shown } from './Rows';
 
 const INK: Record<Ink, string> = { own: 'личное', work: 'рабочее' };
 export const KINDS: [Kind, string][] = [
@@ -30,13 +32,42 @@ const Chalk = () => (
   </svg>
 );
 
+/** Понятое из строки: нажали — слова остаются текстом, а подсказанный цвет не меняется. */
+function Got({ got, bare }: { got: Read; bare: boolean }) {
+  const desk = useDeskContext();
+  return (
+    <div className="got" role="group" aria-label="Понято из строки">
+      <span className="small">{bare ? 'А что сделать?' : 'Понято:'}</span>
+      {got.parts.map((p) => {
+        const why = p.why && `по слову «${p.why}»`;
+        const undo = why ? 'не менять цвет' : 'оставить текстом';
+        return (
+          <button
+            key={p.what}
+            type="button"
+            className={`tag ${p.what === 'ink' ? got.ink : 'own'}`}
+            title={why ? `${why}. Нажмите, чтобы ${undo}` : `Нажмите, чтобы ${undo}`}
+            aria-label={`${[p.label, why].filter(Boolean).join(', ')}: ${undo}`}
+            onClick={() => desk.refuse(p)}
+          >
+            <span>{p.label}</span>
+            {why && desk.wide && <span className="why">{why}</span>}
+            <Icon name="x" size={14} stroke={2} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Времена на выбор: с 7:00 до 22:30 по полчаса. */
 const TIMES = ['', ...Array.from({ length: 32 }, (_, i) => toTime(420 + i * 30))];
 
 export function Tray() {
   const desk = useDeskContext();
   const { edit } = desk;
-  const line = edit ? (edit.draft ?? book.linesOf(book.pageOf(edit.day)).find((l) => l.id === edit.id && !l.moved)) : undefined;
+  const mine = edit ? (edit.draft ?? book.linesOf(book.pageOf(edit.day)).find((l) => l.id === edit.id && !l.moved)) : undefined;
+  const line = mine && edit ? shown(mine, edit) : undefined;
   const ink = line ? line.ink : desk.pen;
   const [pane, setPane] = useState<'time' | 'kind' | null>(null);
   useEffect(() => setPane(null), [edit?.id]);
@@ -71,6 +102,7 @@ export function Tray() {
 
   return (
     <div className={`tray${line ? ' busy' : ''}`} onMouseDown={keepFocus}>
+      {line && !!edit?.got?.parts.length && <Got got={edit.got} bare={edit.bare} />}
       {line && pane === 'time' && (
         <div className="times" role="group" aria-label="Время" ref={times}>
           {TIMES.map((t) => (
@@ -127,7 +159,7 @@ export function Tray() {
           <Undated />
         ) : (
           <>
-            <span className="hint small">{desk.wide ? 'Нажмите на пустую строку и пишите, Enter — следующая' : 'Нажмите на строку и пишите'}</span>
+            <span className="hint small">{desk.wide ? 'Нажмите на пустую строку и пишите. Можно сразу с датой: «завтра в 15 кино»' : 'Нажмите на строку и пишите'}</span>
             {!desk.wide && (
               <button type="button" className="tool add" aria-label="Новая строка" onClick={desk.addHere}>
                 <Icon name="plus" size={24} stroke={2} />

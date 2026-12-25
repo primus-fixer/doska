@@ -27,7 +27,10 @@ export default function DeletedSection() {
         <div key={d.id} className="row">
           <span className="row-label">
             <span className={`hand ${d.ink}`}>{d.text}</span>
-            <span className="small muted">{d.day ? dayMonth(d.day, desk.today) : 'без даты'}</span>
+            <span className="small muted">
+              {d.repeat ? `${d.repeat}, с ` : ''}
+              {d.day ? dayMonth(d.day, desk.today) : 'без даты'}
+            </span>
           </span>
           <button
             type="button"

@@ -3,6 +3,7 @@
 import { backupCommands, cloudCommands, lockCommands, updateCommands, wifiCommands } from '@primus-fixer/kit/ui';
 import type { Day } from './dates';
 import { demo } from './demo';
+import type { Rule } from './repeat';
 
 export { LOCKED, type LockStatus } from '@primus-fixer/kit/ui';
 
@@ -39,12 +40,17 @@ export type Line = {
   moved: { to: Day | null } | null;
   note: string;
   tags: string[];
+  repeat: Every | null;
 };
+
+/** К какому повтору относится строка: правило, оно же словами, и день, за который она, — её могли перенести. */
+export type Every = { rule: Rule; label: string; day: Day };
 
 export type Page = { day: Day | null; off: boolean; short: boolean; spans: Line[]; top: Line[]; rest: Line[] };
 /** День в календаре: выходной ли и что на нём стоит. */
 export type DaySum = { day: Day; off: boolean; short: boolean; dots: { ink: Ink; done: boolean }[] };
-export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; at: number };
+/** repeat — удалили повтор с этого дня: его правило словами. */
+export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; repeat: string | null; at: number };
 export type Now = {
   day: Day;
   time: string;
@@ -58,14 +64,33 @@ export type Now = {
   /** …и всё ли оно вчерашнее. */
   yesterday: boolean;
 };
-/** Действие сделано; undo — его номер для «Вернуть». */
-export type Done = { undo: number | null };
+/** Действие сделано. */
+export type Done = {
+  /** Номер для «Вернуть»; null — ничего не поменялось. */
+  undo: number | null;
+  /** Новый номер строки: у повтора он свой на каждый день. */
+  line: string | null;
+  /** Дописанная строка ушла на другую страницу или стала повтором. */
+  went: { day: Day | null; said: string } | null;
+  /** Просили сделать главным, а главных уже три. */
+  full: boolean;
+};
 
-export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean };
+export type NewLine = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until'>> & { id: string; day: Day | null; after?: string | null; zone?: string | null; top?: boolean; repeat?: Rule | null };
 /** Что поменять: поля, которых нет, остаются как есть; null — убрать. */
 export type Patch = Partial<Pick<Line, 'text' | 'kind' | 'ink' | 'time' | 'dur' | 'until' | 'note'>> & { zone?: string | null };
 /** Куда поставить: на то же место (на новой странице — в конец), в конец, перед строкой. */
 export type Spot = 'keep' | 'end' | { before: string };
+
+/** Понятое из строки: как показать, из каких слов и — у цвета — какое слово его подсказало. */
+export type Part = { what: 'day' | 'repeat' | 'time' | 'dur' | 'zone' | 'kind' | 'ink' | 'top'; label: string; words: string[]; why?: string };
+/** Что понятно из строки: текст без этих слов и поля дела. */
+export type Read = { text: string; day: Day | null; until: Day | null; time: string | null; zone: string | null; dur: number | null; repeat: Rule | null; kind: Kind | null; ink: Ink | null; top: boolean; parts: Part[] };
+/** Как читать: `was` — текст готовой строки, когда её открыли (понимаются только новые слова), `skip` — слова, которые
+ * велено оставить текстом, `pen` — ручка в руке, `guess` — подсказывать ли цвет, `typing` — слово может быть недописано. */
+export type Reading = { was: string | null; skip: string[]; pen: Ink; guess: boolean; typing: boolean };
+/** Строку дописали. `next` — и у всех следующих повторов. */
+export type Written = { id: string; text: string; new: NewLine | null; next: boolean; how: Reading };
 
 const call = async <T,>(cmd: string, args?: Record<string, unknown>) => (await import('@tauri-apps/api/core')).invoke<T>(cmd, args);
 
@@ -87,11 +112,18 @@ const real = {
   line: (id: string) => call<Line | null>('line', { id }),
   /** session — строка, которую сейчас пишут: все её сохранения возвращаются одним «Вернуть». */
   lineAdd: (line: NewLine, session: string | null) => call<Done>('line_add', { line, session }),
-  lineChange: (id: string, patch: Patch, session: string | null) => call<Done>('line_change', { id, patch, session }),
+  /** next — у этого дня повтора и у всех следующих. */
+  lineChange: (id: string, patch: Patch, next: boolean, session: string | null) => call<Done>('line_change', { id, patch, next, session }),
+  /** Что понятно из строки, которую пишут на странице day. */
+  lineRead: (id: string, text: string, day: Day | null, how: Reading) => call<Read>('line_read', { id, text, day, how }),
+  lineWrite: (line: Written, session: string | null) => call<Done>('line_write', { line, session }),
+  /** Повтор: появился, поменялся с этого дня или (null) больше не нужен. */
+  lineRepeat: (id: string, rule: Rule | null, session: string | null) => call<Done>('line_repeat', { id, rule, session }),
   lineMark: (id: string, mark: Mark | null, session: string | null) => call<Done>('line_mark', { id, mark, session }),
   lineStar: (id: string, on: boolean, session: string | null) => call<Done>('line_star', { id, on, session }),
   lineSend: (ids: string[], day: Day | null, spot: Spot, session: string | null) => call<Done>('line_send', { ids, day, spot, session }),
-  lineRemove: (id: string) => call<Done>('line_remove', { id }),
+  lineSendNext: (id: string, day: Day, session: string | null) => call<Done>('line_send_next', { id, day, session }),
+  lineRemove: (id: string, next: boolean) => call<Done>('line_remove', { id, next }),
   lineRestore: (id: string) => call<Done>('line_restore', { id }),
   lineUntrace: (id: string, day: Day) => call<Done>('line_untrace', { id, day }),
   settle: () => call<Done>('settle'),

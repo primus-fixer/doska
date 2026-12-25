@@ -91,12 +91,14 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
   const editing = desk.edit?.id === line.id && desk.edit.day === day && !line.moved;
   const small = compact && desk.wide;
 
-  // Текст ставится руками: пока в строке пишут, экран его не трогает.
+  // Текст ставится руками: пока в строке пишут, экран его не трогает. Дописали — курсор уходит чуть позже, а понятые
+  // слова исчезают сразу.
   useLayoutEffect(() => {
     const el = text.current;
     if (!el) return;
-    if (document.activeElement !== el && el.textContent !== line.text) el.textContent = line.text;
-    if (editing && document.activeElement !== el) focusText(el);
+    const here = editing && document.activeElement === el;
+    if (!here && el.textContent !== line.text) el.textContent = line.text;
+    if (editing && !here) focusText(el);
   }, [line.text, editing]);
   useEffect(() => {
     const el = text.current;
@@ -105,12 +107,14 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
     if (!editing && el.isContentEditable) el.removeAttribute('contenteditable');
     if (editing) reveal(el);
   }, [editing]);
-  // Выехала клавиатура телефона или выбор времени — страница стала ниже.
+  // Выехала клавиатура телефона или «Понято» — страница стала ниже; текст перешёл на вторую линейку — строка выше.
   useEffect(() => {
-    const list = editing && text.current && listOf(text.current);
+    const el = text.current;
+    const list = editing && el && listOf(el);
     if (!list) return;
-    const ro = new ResizeObserver(() => text.current && reveal(text.current));
+    const ro = new ResizeObserver(() => reveal(el));
     ro.observe(list);
+    ro.observe(el);
     return () => ro.disconnect();
   }, [editing]);
 
@@ -167,6 +171,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
     .join(' ');
   const card = () => desk.openSheet({ type: 'card', id: line.id });
   const to = line.moved?.to ?? null;
+  const extras = [line.repeat?.label, line.note && 'заметка'].filter(Boolean);
 
   return (
     <div className={cls} data-id={line.id} data-moved={line.moved ? '' : undefined}>
@@ -184,6 +189,7 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
           onKeyDown={keys}
           onBlur={() => desk.commit(line.id)}
         />
+        {editing && desk.fresh && desk.edit!.draft && desk.edit!.empty && <span className="example">Например: завтра в 15 кино</span>}
         <Strike line={line} text={text} />
       </div>
       <span className="tail">
@@ -198,14 +204,15 @@ export function LineRow({ line, day, compact }: { line: Data; day: Day | null; c
           </button>
         )}
         {line.zoned && starts && !small && <span className="num">{zoneTime(line.zoned.time, line.zoned.zone)}</span>}
-        {line.note && !line.moved && !small && (
-          <button type="button" className="extras" aria-label="Заметка. Подробнее" title="Заметка" onMouseDown={keepFocus} onClick={card}>
-            <Icon name="lines" size={15} />
+        {extras.length > 0 && !line.moved && !small && (
+          <button type="button" className="extras" aria-label={`${extras.join('; ')}. Подробнее`} title={extras.join('; ')} onMouseDown={keepFocus} onClick={card}>
+            {line.repeat && <Icon name="repeat" size={15} />}
+            {line.note && <Icon name="lines" size={15} />}
           </button>
         )}
         {day === null && !editing && <ToDay line={line} />}
         {desk.wide && !line.moved && !desk.edit?.draft && (
-          <button type="button" className="dots-btn" aria-label={`Подробнее: ${line.text}`} title="Подробнее" onMouseDown={keepFocus} onClick={card}>
+          <button type="button" className="dots-btn" aria-label={`Подробнее: ${line.text}`} title={['Подробнее', ...extras].join(' · ')} onMouseDown={keepFocus} onClick={card}>
             <Icon name="more" size={18} />
           </button>
         )}

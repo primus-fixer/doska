@@ -1,25 +1,49 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, type Ink, type Line, type Mark, type NewLine, type Patch, type Spot } from './api';
+import { api, type Done, type Ink, type Line, type Mark, type NewLine, type Part, type Patch, type Read, type Reading, type Spot } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import type { StrikeApi } from './page/Strike';
 
 export type Tab = 'day' | 'week' | 'month' | 'someday' | 'settings';
 export type Sheet = { type: 'card'; id: string; fresh?: Line } | { type: 'pick'; id: string } | { type: 'jump' } | { type: 'left' } | { type: 'keys' };
-/** Сообщение внизу: `undo` — номер действия для «Вернуть», `open` — открыть страницу, куда всё ушло. */
-export type Toast = { text: string; undo?: number | null; open?: () => void };
+/** Сообщение внизу: `undo` — номер действия для «Вернуть», `open` — открыть страницу, куда всё ушло, `next` — у повтора
+ * поменяли один день: то же самое и у следующих. */
+export type Toast = { text: string; undo?: number | null; open?: () => void; next?: () => void };
 /** Куда попадёт дело, которое тащат: час на шкале, место в списке или просто день. */
 export type Over = { day: Day | null; min?: number; index?: number; before?: string | null; end?: boolean };
 export type Drag = { line: Line; w: number; over: Over | null };
-/** Строка, которую пишут. `draft` — она новая и ещё не записана; `hold` — строки над ней: пока пишут, она не прыгает. */
-export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[] };
+/** Строка, которую пишут. `draft` — она новая и ещё не записана; `hold` — строки над ней: пока пишут, она не прыгает;
+ * `got` — что из неё понятно, `bare` — остановились, а кроме даты и времени ничего нет. */
+export type Edit = { id: string; day: Day | null; draft: Line | null; empty: boolean; hold: string[]; got: Read | null; bare: boolean };
 export type Turn = -1 | 0 | 1;
 
-type Session = { key: string; id: string; text: string; dirty: boolean; saved: boolean; draft: Line; after: string | null; timer?: number };
+type Session = {
+  key: string;
+  id: string;
+  /** Строка, какой её открыли или начали. */
+  draft: Line;
+  /** Под какой строкой начали новую. */
+  after: string | null;
+  text: string;
+  /** Есть ли в базе; написано ли что-то с последнего сохранения; писали ли вообще. */
+  saved: boolean;
+  dirty: boolean;
+  touched: boolean;
+  /** Как читать эту строку. */
+  how: Reading;
+  /** Последнее понятое и текст, к которому оно относится. */
+  got: { text: string; read: Read } | null;
+  turn: number;
+  /** Что меняли на полочке: у повтора это можно распространить на следующие. */
+  patch: Patch | null;
+  undo: number | null;
+  timers: number[];
+};
 
-/** Сколько ждать после последней буквы, чтобы сохранить недописанное. */
+/** Сколько ждать после последней буквы: слово уже не допишут; пора сохранить. */
+const WORD = 600;
 const PAUSE = 1500;
 
 export const blank = (more: Partial<Line>): Line => ({
@@ -37,6 +61,7 @@ export const blank = (more: Partial<Line>): Line => ({
   moved: null,
   note: '',
   tags: [],
+  repeat: null,
   ...more,
 });
 
@@ -53,11 +78,21 @@ export const asNew = (l: Line, text: string, after: string | null): NewLine => (
   dur: l.dur,
   until: l.until,
   top: l.top > 0,
+  repeat: l.repeat?.rule ?? null,
 });
+
+/** Какой станет строка, когда понятое превратится в её поля; `null` — уйдёт с этой страницы. */
+function applied(l: Line, text: string, r: Read | null): Line | null {
+  if (!r?.text) return { ...l, text };
+  if (r.day && r.day !== l.day) return null;
+  const time = r.time && !r.zone ? { time: r.time, zoned: null } : {};
+  return { ...l, ...time, text: r.text, ink: r.ink ?? l.ink, kind: r.kind ?? l.kind, dur: r.dur ?? l.dur };
+}
 
 export type Desk = ReturnType<typeof useDesk>;
 
-export function useDesk(wide: boolean, fail: (e: unknown) => void) {
+/** `guess` — подсказывать ли цвет по словам. */
+export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => void) {
   const now = book.useNow();
   const today = now?.day ?? '';
   const [tab, setTab] = useState<Tab>('day');
@@ -74,6 +109,8 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [sheet, setSheetState] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  // Пока ни одной даты словами не написали, пустая строка подсказывает, что так можно.
+  const [fresh, setFresh] = useState(() => stored('doska.dated', '0') === '0');
   const strikes = useMemo(() => new Map<string, StrikeApi>(), []);
   /** День, который сейчас сверху списка недели: туда пишет «+». */
   const here = useRef<Day | null>(null);
@@ -102,13 +139,13 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
 
   const say = (t: string | Toast) => setToast(typeof t === 'string' ? { text: t } : t);
 
-  /** Сохраняет то, что уже написано. */
+  /** Сохраняет то, что уже написано, — как есть: понятое станет полями дела, когда строку допишут. */
   const save = async (s: Session) => {
     const text = s.text.trim();
     if (!s.dirty || !text) return;
     s.dirty = false;
     try {
-      if (s.saved) await book.act(() => api.lineChange(s.id, { text }, s.key));
+      if (s.saved) s.undo = (await book.act(() => api.lineChange(s.id, { text }, false, s.key))).undo;
       else {
         s.saved = true;
         await book.act(() => api.lineAdd(asNew(s.draft, text, s.after), s.key));
@@ -116,6 +153,80 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
     } catch (e) {
       s.dirty = true;
       if (!book.find(s.id)) s.saved = false;
+      fail(e);
+    }
+  };
+
+  /** Понимает строку, пока её пишут. */
+  const read = async (s: Session, typing: boolean) => {
+    const { text } = s;
+    const turn = ++s.turn;
+    try {
+      const got = await api.lineRead(s.id, text, s.draft.day, { ...s.how, typing });
+      if (session.current !== s || turn !== s.turn) return;
+      s.got = { text, read: got };
+      const bare = !typing && !got.text && got.parts.length > 0;
+      const same = (e: Edit) => e.bare === bare && JSON.stringify(e.got?.parts ?? []) === JSON.stringify(got.parts);
+      setEdit((e) => (e?.id === s.id && !same(e) ? { ...e, got, bare } : e));
+    } catch {
+      /* «Доска» заблокирована — об этом скажет сохранение */
+    }
+  };
+
+  /** Сообщение о правке повтора: поменяли один день, а кнопка делает то же самое у всех следующих. */
+  const sayOne = (text: string, undo: number, next: (key: string) => Promise<Done>) => {
+    const spread = async () => {
+      setToast(null);
+      try {
+        const done = await book.act(async () => {
+          await api.undo(undo);
+          return next(`next-${Date.now()}`);
+        });
+        say({ text: 'Изменено это и следующие', undo: done.undo });
+      } catch (e) {
+        fail(e);
+      }
+    };
+    say({ text, undo, next: () => void spread() });
+  };
+
+  /** Строка стала повтором, и номер у неё другой: следующая, которую уже пишут, остаётся под ней, а карточка — с ней. */
+  const follow = (was: string, id: string) => {
+    if (session.current?.after === was) session.current.after = id;
+    setEdit((e) => e && { ...e, hold: e.hold.map((x) => (x === was ? id : x)) });
+    setSheetState((x) => (x && 'id' in x && x.id === was ? { ...x, id } : x));
+  };
+
+  /** Записывает дописанную строку: дата, время, повтор и цвет становятся её полями. */
+  const finish = async (s: Session) => {
+    const text = s.text.trim();
+    const got = s.got?.text === s.text ? s.got.read : null;
+    const line = applied((s.saved && book.find(s.id)) || s.draft, text, got);
+    const write = (next: boolean, key: string) => api.lineWrite({ id: s.id, text, new: s.saved ? null : asNew(s.draft, text, s.after), next, how: { ...s.how, typing: false } }, key);
+    try {
+      const done = await book.act(
+        async () => {
+          const done = await write(false, s.key);
+          if (done.line) follow(s.id, done.line);
+          return done;
+        },
+        () => (s.saved ? book.patch(s.id, line) : line && book.insert(line, s.after)),
+      );
+      if (done.undo === null) return;
+      if (fresh && got?.text && (got.day || got.time || got.repeat)) {
+        store('doska.dated', '1');
+        setFresh(false);
+      }
+      const full = done.full ? 'Главных дел на день — не больше трёх' : '';
+      const { went } = done;
+      if (s.draft.repeat && !done.line)
+        sayOne(went ? `Перенесено: ${went.said}` : 'Изменено только это', done.undo, async (key) => {
+          if (s.patch) await api.lineChange(s.id, s.patch, true, key);
+          return write(true, key);
+        });
+      else if (went) say({ text: [`Записано: ${went.said}`, full].filter(Boolean).join('. '), undo: done.undo, open: went.day !== s.draft.day ? () => (went.day ? desk.openDay(went.day) : desk.go('someday')) : undefined });
+      else if (full) say(full);
+    } catch (e) {
       fail(e);
     }
   };
@@ -129,10 +240,40 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
   };
 
   const begin = (line: Line, after: string | null, saved: boolean, on: Day | null = line.day) => {
-    session.current = { key: `${line.id}-${Date.now()}`, id: line.id, text: line.text, dirty: false, saved, draft: line, after };
+    session.current = {
+      key: `${line.id}-${Date.now()}`,
+      id: line.id,
+      draft: line,
+      after,
+      text: line.text,
+      saved,
+      dirty: false,
+      touched: false,
+      // Цвет подсказывают только новой строке; в готовой понимаются только новые слова.
+      how: { was: saved ? line.text : null, skip: [], pen: line.ink, guess: guess && !saved, typing: false },
+      got: null,
+      turn: 0,
+      patch: null,
+      undo: null,
+      timers: [],
+    };
     const hold = saved ? above(on, line.id) : after ? [...above(on, after), after] : above(on, null);
-    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold });
+    setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null, bare: false });
   };
+
+  /** Правка готовой строки одним движением. У повтора — только у этого дня, а сообщение предлагает то же у следующих. */
+  const alter = async (l: Line, run: (next: boolean, key: string) => Promise<Done>, words: { text?: string; open?: () => void; once?: boolean } = {}, local?: () => void) => {
+    try {
+      const { undo } = await book.act(() => run(false, `one-${l.id}-${Date.now()}`), local);
+      if (undo === null) return;
+      if (l.repeat && !words.once) sayOne(words.text ?? 'Изменено только это', undo, (key) => run(true, key));
+      else if (words.text) say({ text: words.text, undo, open: words.open });
+    } catch (e) {
+      fail(e);
+    }
+  };
+  /** Перенос на другой день: у повтора со всеми следующими сдвигается и сама серия. */
+  const send = (l: Line, to: Day | null, spot: Spot) => (next: boolean, key: string) => (next && to ? api.lineSendNext(l.id, to, key) : api.lineSend([l.id], to, spot, key));
 
   const desk = {
     wide,
@@ -152,6 +293,7 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
     toast,
     strikes,
     here,
+    fresh,
     setWeek,
     setMonth,
     setPicked,
@@ -205,7 +347,7 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
     pickDay: (id: string) => desk.openSheet({ type: 'pick', id }),
 
     /** Действие без сообщения: вернуть его можно клавишами Ctrl+Z. */
-    async run(f: () => Promise<{ undo: number | null }>, local?: () => void): Promise<number | null> {
+    async run(f: () => Promise<Done>, local?: () => void): Promise<Done | null> {
       try {
         return await book.act(f, local);
       } catch (e) {
@@ -214,9 +356,9 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
       }
     },
     /** То же с сообщением и «Вернуть». */
-    async act(text: string, f: () => Promise<{ undo: number | null }>, open?: () => void) {
+    async act(text: string, f: () => Promise<Done>, open?: () => void) {
       try {
-        const undo = await book.act(f);
+        const { undo } = await book.act(f);
         if (undo !== null) say({ text, undo, open });
       } catch (e) {
         fail(e);
@@ -254,34 +396,39 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
       }
       void desk.run(() => api.lineStar(id, on, s?.id === id ? s.key : null));
     },
+    /** Меняет поля готовой строки; `local` — что видно сразу. */
+    alter(l: Line, patch: Patch, local?: Partial<Line>) {
+      return alter(l, (next, key) => api.lineChange(l.id, patch, next, key), {}, local && (() => book.patch(l.id, local)));
+    },
     /** На другой день (`null` — «Когда-нибудь»). */
-    put(id: string, to: Day | null) {
-      const text = `Перенесено: ${whenText(to, today)}`;
-      void desk.act(text, () => api.lineSend([id], to, 'keep', null), to === (tab === 'day' ? day : null) ? undefined : () => (to ? desk.openDay(to) : desk.go('someday')));
+    put(l: Line, to: Day | null) {
+      const open = to === (tab === 'day' ? day : null) ? undefined : () => (to ? desk.openDay(to) : desk.go('someday'));
+      return alter(l, send(l, to, 'keep'), { text: `Перенесено: ${whenText(to, today)}`, open, once: !to });
     },
     async drop(line: Line, over: Over) {
       try {
         if (over.min !== undefined && over.day) {
           const to = over.day;
-          const key = `drop-${line.id}-${Date.now()}`;
-          if (line.day !== to) await book.act(() => api.lineSend([line.id], to, 'keep', key));
-          await book.act(() => api.lineChange(line.id, { time: toTime(over.min!), zone: null, dur: line.dur ?? 60 }, key));
+          const patch = { time: toTime(over.min), zone: null, dur: line.dur ?? 60 };
+          await alter(line, async (next, key) => {
+            const moved = line.day !== to ? await send(line, to, 'keep')(next, key) : null;
+            return api.lineChange(moved?.line ?? line.id, patch, next, key);
+          });
         } else if (over.end) {
-          if (line.day !== over.day) await desk.put(line.id, over.day);
+          if (line.day !== over.day) await desk.put(line, over.day);
         } else if (line.day !== over.day) {
-          const spot: Spot = over.before ? { before: over.before } : 'end';
-          const undo = await book.act(() => api.lineSend([line.id], over.day, spot, null));
-          say({ text: `Перенесено: ${whenText(over.day, today)}`, undo });
+          await alter(line, send(line, over.day, over.before ? { before: over.before } : 'end'), { text: `Перенесено: ${whenText(over.day, today)}`, once: !over.day });
         } else if (line.time) say('Дела со временем стоят по часам: время меняется на шкале или в карточке');
         else if (!line.until) await book.act(() => api.lineSend([line.id], over.day, over.before ? { before: over.before } : 'end', null));
       } catch (e) {
         fail(e);
       }
     },
-    remove(id: string) {
+    /** `next` — этот день повтора и все следующие. */
+    remove(id: string, next = false) {
       session.current = null;
       setEdit(null);
-      void desk.act('Удалено', () => api.lineRemove(id));
+      void desk.act(next ? 'Удалено это и следующие' : 'Удалено', () => api.lineRemove(id, next));
     },
     untrace(id: string, from: Day) {
       void desk.act('След убран', () => api.lineUntrace(id, from));
@@ -313,10 +460,21 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
       if (!s || s.id !== id) return;
       s.text = text;
       s.dirty = true;
-      window.clearTimeout(s.timer);
-      s.timer = window.setTimeout(() => session.current === s && void save(s), PAUSE);
+      s.touched = true;
+      s.timers.forEach((t) => window.clearTimeout(t));
+      const later = (f: () => void, ms: number) => window.setTimeout(() => session.current === s && f(), ms);
+      s.timers = [later(() => void read(s, false), WORD), later(() => void save(s), PAUSE)];
       const empty = !text.trim();
       setEdit((e) => (e && e.id === id && e.empty !== empty ? { ...e, empty } : e));
+      void read(s, true);
+    },
+    /** Понято не так: слова остаются текстом, цвет — как у ручки. */
+    refuse(p: Part) {
+      const s = session.current;
+      if (!s) return;
+      s.how.skip.push(...p.words);
+      s.touched = true;
+      void read(s, false);
     },
     /** Меняет вид, время, ручку у строки, которую пишут. */
     change(p: Partial<Line>) {
@@ -328,39 +486,42 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
         setEdit((e) => e && { ...e, draft: { ...s.draft } });
         return;
       }
-      const { top: _, state: __, zoned: ___, ...rest } = p;
+      const { top: _, state: __, zoned: ___, repeat: ____, ...rest } = p;
       const patch: Patch = p.time !== undefined ? { ...rest, zone: null } : rest;
-      void desk.run(
-        () => api.lineChange(s.id, patch, s.key),
-        () => book.patch(s.id, p),
-      );
+      s.patch = { ...s.patch, ...patch };
+      void desk
+        .run(
+          () => api.lineChange(s.id, patch, false, s.key),
+          () => book.patch(s.id, p),
+        )
+        .then((done) => (s.undo = done?.undo ?? s.undo));
     },
     setInk(ink: Ink) {
       store('doska.pen', ink);
       setPenState(ink);
-      if (session.current) desk.change({ ink });
+      const s = session.current;
+      if (!s) return;
+      // Ручку взяли сами — слова её больше не меняют.
+      const said = s.got?.read.parts.find((p) => p.what === 'ink');
+      if (said && s.got?.read.ink !== ink) s.how.skip.push(...said.words);
+      Object.assign(s.how, { pen: ink, guess: false });
+      desk.change({ ink });
+      if (s.touched) void read(s, false);
     },
     /** Ушли со строки: пустая исчезает, написанное записывается. */
     commit(id?: string) {
       const s = session.current;
       if (!s || (id !== undefined && s.id !== id)) return;
       session.current = null;
-      window.clearTimeout(s.timer);
+      s.timers.forEach((t) => window.clearTimeout(t));
       setEdit(null);
-      const text = s.text.trim();
-      if (!text) {
-        if (s.saved) void desk.act('Удалено', () => api.lineRemove(s.id));
-      } else if (!s.saved) {
-        const line = { ...s.draft, text };
-        void desk.run(
-          () => api.lineAdd(asNew(line, text, s.after), s.key),
-          () => book.insert(line, s.after),
-        );
-      } else if (s.dirty)
-        void desk.run(
-          () => api.lineChange(s.id, { text }, s.key),
-          () => book.patch(s.id, { text }),
-        );
+      if (!s.text.trim()) {
+        if (s.saved) void desk.act('Удалено', () => api.lineRemove(s.id, false));
+      } else if (s.touched) void finish(s);
+      else if (s.patch && s.draft.repeat && s.undo !== null) {
+        const { id, patch } = s;
+        sayOne('Изменено только это', s.undo, (key) => api.lineChange(id, patch, true, key));
+      }
     },
     /** Enter: следующая строка. Под делом без времени — сразу за ним, иначе в конце страницы. */
     enter(id: string) {
@@ -368,7 +529,10 @@ export function useDesk(wide: boolean, fail: (e: unknown) => void) {
       if (!s || s.id !== id) return;
       if (!s.text.trim()) return void (document.activeElement as HTMLElement | null)?.blur();
       const line = book.find(id) ?? s.draft;
-      const after = line.time || line.top || line.until ? null : id;
+      const got = s.got?.text === s.text && s.got.read.text ? s.got.read : null;
+      // Строка ушла на другой день — следующая встаёт на её место.
+      const gone = !!got?.day && got.day !== line.day;
+      const after = gone ? s.after : line.time || line.top || line.until || got?.time || got?.top || got?.until ? null : id;
       desk.commit(id);
       desk.add(line.day, after);
     },

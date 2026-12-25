@@ -450,6 +450,18 @@
   caret-color: currentColor;
 }
 
+/* Подсказка в пустой строке: что можно написать. */
+.example {
+  position: absolute;
+  inset: calc((var(--step) - var(--lh, var(--step))) / 2) 0 auto;
+  overflow: hidden;
+  opacity: 0.45;
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .t-note .txt {
   color: color-mix(in srgb, var(--ink-of) 82%, var(--bg));
 }
@@ -1445,16 +1457,30 @@
   gap: 2px;
 }
 
+.app.phone .busy .seg {
+  flex: none;
+}
+
+@media (max-width: 400px) {
+  .app.phone .busy .seg.small button {
+    padding-inline: 8px;
+  }
+}
+
+/* На узком телефоне кнопки сжимаются, чтобы поместились все. */
 .tools {
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .tool {
+  flex: 0 1 auto;
   display: grid;
   place-items: center;
   width: 42px;
+  min-width: 0;
   height: 44px;
   padding: 0;
   border: 0;
@@ -1493,6 +1519,47 @@
 
 .tool:disabled {
   opacity: 0.35;
+}
+
+/* Понятое из строки — над ручками, пока пишут. */
+.got {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 2px;
+  color: var(--ink2);
+}
+
+.got .tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* Нажимают и чуть мимо: полоска низкая, чтобы не отнимать место у страницы. */
+.got .tag::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+/* На телефоне три подсказки помещаются в ряд без слова «Понято». */
+.app.phone .got:has(.tag:nth-of-type(3)) > .small {
+  display: none;
+}
+
+/* Почему подсказан цвет: «по слову „смета“». */
+.why {
+  font-size: 13px;
+  opacity: 0.86;
 }
 
 .times {
@@ -1626,6 +1693,11 @@
   gap: 10px 8px;
 }
 
+/* Последнее поле без пары — во всю ширину. */
+.card-grid > .field:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .datebox {
   display: flex;
   align-items: center;
@@ -1643,6 +1715,75 @@
 .datebox svg {
   flex: none;
   color: var(--ink2);
+}
+
+/* Повтор в карточке: вид, под ним — его дни. */
+.repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surf);
+}
+
+.repeat .weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.repeat .weekdays .chip {
+  min-height: 44px;
+  padding: 0;
+}
+
+.repeat .monthdays .md {
+  min-height: 40px;
+}
+
+.repeat > .chip {
+  align-self: flex-start;
+}
+
+.every {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.stepper button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 20px;
+}
+
+.stepper input {
+  width: 40px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: center;
+  appearance: textfield;
+}
+
+.stepper input::-webkit-inner-spin-button {
+  display: none;
 }
 
 .choice {
@@ -1811,6 +1952,14 @@
 
 .screen .app.wide ~ .toast {
   bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  width: max-content;
+  max-width: min(640px, calc(100% - 40px));
+}
+
+/* Внизу сообщение закрыло бы строку, в которой пишут. */
+.screen .app ~ .toast.up {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
 }
 
 /* ---------- Настройки ---------- */

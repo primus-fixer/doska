@@ -4,6 +4,7 @@
 //! копии — общие, из kit. Пока приложение заблокировано, команды с данными отвечают `locked`. Свои команды экранов
 //! добавляются сюда и в `generate_handler!` ниже.
 
+use doska_core::book::Colours;
 use doska_core::edit::History;
 use doska_core::Store;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,8 @@ struct AppState {
     zone: Mutex<Option<String>>,
     /// Сделанное с запуска — для «Вернуть» и Ctrl+Z.
     history: Mutex<History>,
+    /// Какими чернилами писали какие слова — для подсказки цвета.
+    colours: Mutex<Colours>,
 }
 
 impl AppState {
@@ -195,7 +198,7 @@ pub fn run() {
             app.manage(cloud::Sky::new(cloud::settings(), store.clone(), None));
             app.manage(lan::Wifi::new(&doska_core::LAN, &names::KEYS, store.clone(), me.id.clone(), device_name()));
             app.manage(backup::copies(store.clone(), device_name()));
-            app.manage(AppState { store, guard, zone: Mutex::default(), history: Mutex::default() });
+            app.manage(AppState { store, guard, zone: Mutex::default(), history: Mutex::default(), colours: Mutex::default() });
             lan::start(app.handle().clone());
             cloud::start(app.handle().clone());
             backup::start(app.handle().clone());
@@ -251,9 +254,13 @@ pub fn run() {
             day::line,
             day::line_add,
             day::line_change,
+            day::line_read,
+            day::line_write,
+            day::line_repeat,
             day::line_mark,
             day::line_star,
             day::line_send,
+            day::line_send_next,
             day::line_remove,
             day::line_restore,
             day::line_untrace,
