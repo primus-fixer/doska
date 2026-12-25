@@ -1697,7 +1697,7 @@
 }
 
 .habit.on .t {
-  color: color-mix(in srgb, var(--ink-of) 77%, var(--bg));
+  color: color-mix(in srgb, var(--ink-of) 83%, var(--bg));
 }
 
 .habit-n {

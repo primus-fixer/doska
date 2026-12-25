@@ -246,7 +246,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         val tail = if (extra.isEmpty()) 0f else 5 + flame + width(extra, n)
         val left = 6f
         val text = left + BOXED + 5
-        val p = written(rowSize, if (flat) tones[if (on) "ink3" else "ink"] else if (on) mix(ink, bg, 0.77f) else ink)
+        val p = written(rowSize, if (flat) tones[if (on) "ink3" else "ink"] else if (on) mix(ink, bg, 0.83f) else ink)
         val name = cut(tile.text("text"), p, w - text - tail - 4)
         val length = width(name, p)
         return picture(min(w, text + length + tail + 8), CELL) {

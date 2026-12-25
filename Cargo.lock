@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "doska-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "doska-core",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "doska-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "jiff",
@@ -4354,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-doska-day"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
