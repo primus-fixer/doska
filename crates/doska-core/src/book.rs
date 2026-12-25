@@ -55,6 +55,8 @@ pub struct Line {
     /// Это след: само дело ушло на другую страницу.
     pub moved: Option<Moved>,
     pub note: String,
+    /// За сколько минут напомнить; `None` — как в общей настройке.
+    pub remind: Option<Vec<u32>>,
     pub tags: Vec<String>,
     /// К какому повтору относится строка.
     pub repeat: Option<Every>,
@@ -155,15 +157,15 @@ pub struct Reading {
 pub struct Colours {
     seen: Seen,
     lines: HashMap<String, (HashSet<String>, Ink)>,
-    /// Сколько изменений было в базе и номер последней учтённой правки.
-    at: Option<u64>,
+    /// Сколько изменений было в базе — здесь и из другого процесса — и номер последней учтённой правки.
+    at: Option<(u64, i64)>,
     last: i64,
 }
 
 impl Colours {
     pub fn of(&mut self, book: &Book) -> Res<&Seen> {
         let conn = book.st.conn();
-        let now = conn.total_changes();
+        let now = (conn.total_changes(), outside(book.st)?);
         if self.at != Some(now) {
             let mut st = conn.prepare_cached(WORDS).map_err(text)?;
             let rows = st.query_map([self.last], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))).map_err(text)?;
@@ -185,6 +187,11 @@ impl Colours {
     }
 }
 
+/// Меняется, когда в базу записал кто-то другой: на телефоне «Сделано» из уведомления и виджета пишет второй процесс.
+pub fn outside(st: &Store) -> Res<i64> {
+    st.conn().query_row("PRAGMA data_version", [], |r| r.get(0)).map_err(text)
+}
+
 /// Нерабочий ли день и сокращён ли — по производственному календарю.
 pub fn day_kind(day: Date) -> (bool, bool) {
     match kit_core::Date::new(day.year() as i32, day.month() as u32, day.day() as u32) {
@@ -194,7 +201,7 @@ pub fn day_kind(day: Date) -> (bool, bool) {
 }
 
 /// Правка, которая ещё не записана: чтение видит её поверх базы.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Step {
     pub kind: String,
     pub id: String,
@@ -246,6 +253,10 @@ impl<'a> Book<'a> {
     /// То же, но видны и правки, которые ещё не записаны.
     pub(crate) fn over(st: &'a Store, clock: &'a Clock, steps: &'a [Step]) -> Book<'a> {
         Book { st, clock, steps }
+    }
+
+    pub(crate) fn store(&self) -> &'a Store {
+        self.st
     }
 
     pub(crate) fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Res<Option<T>> {
@@ -406,12 +417,12 @@ impl<'a> Book<'a> {
         }
     }
 
-    fn note(&self, id: &str) -> Res<String> {
-        let mut note: Option<Note> = self.get(NOTE, id)?;
-        if let (None, Some((series, day))) = (&note, split_day(id)) {
-            note = self.version(NOTE, series, day)?.and_then(|v| serde_json::from_value(v).ok());
-        }
-        Ok(note.map(|n| n.text).unwrap_or_default())
+    /// Запись строки целиком: у дня повтора своей нет — та, что действует у серии.
+    fn whole<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Res<Option<T>> {
+        Ok(match (self.get(kind, id)?, split_day(id)) {
+            (None, Some((series, day))) => self.version(kind, series, day)?.and_then(|v| serde_json::from_value(v).ok()),
+            (own, _) => own,
+        })
     }
 
     /* ---------- Страницы ---------- */
@@ -485,7 +496,8 @@ impl<'a> Book<'a> {
             state: self.get::<Mark>(MARK, &id)?.map(|m| m.state).filter(|_| item.kind == Kind::Task),
             top: 0,
             moved: None,
-            note: self.note(&id)?,
+            note: self.whole::<Note>(NOTE, &id)?.map(|n| n.text).unwrap_or_default(),
+            remind: self.whole::<Remind>(REMIND, &id)?.map(|r| r.before),
             tags: item.tags,
             repeat,
             order: p.order,
@@ -557,6 +569,34 @@ impl<'a> Book<'a> {
         Ok(out)
     }
 
+    /// Строки, о которых есть о чём напомнить: ждут, и у них есть время или своё напоминание. Остальные не читаются — вперёд
+    /// смотрят на полтора месяца и делают это часто.
+    pub(crate) fn timed(&self, from: Date, to: Date) -> Res<Vec<Line>> {
+        let mut out = Vec::new();
+        for row in self.between(from, to)? {
+            let day = self.here(&row.place).0;
+            if day.is_some_and(|d| (from..=to).contains(&d)) && (row.place.time.is_some() || self.whole::<Remind>(REMIND, &row.id)?.is_some()) {
+                out.extend(self.build(row)?.filter(|l| l.kind != Kind::Note && l.state.is_none()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Недоделанные дела страницы `from`, которых на странице `to` ещё нет: ежедневное дело завтра стоит и так.
+    pub(crate) fn undone(&self, from: Date, to: Date) -> Res<Vec<String>> {
+        let mut out = Vec::new();
+        for l in self.page(Some(from))?.lines().filter(|l| l.kind == Kind::Task && l.moved.is_none() && l.state.is_none()) {
+            let again = match split_day(&l.id) {
+                Some((series, _)) => self.series(series)?.map(|s| self.days_of(&s, to, to)).transpose()?.is_some_and(|d| d.contains(&to)),
+                None => false,
+            };
+            if !again {
+                out.push(l.id.clone());
+            }
+        }
+        Ok(out)
+    }
+
     /// Раскладывает строки страницы: события на несколько дней, главные, остальные — и следы.
     fn sheet(&self, day: Option<Date>, mut lines: Vec<Line>) -> Res<Page> {
         let (mut off, mut short) = (false, false);
@@ -588,7 +628,7 @@ impl<'a> Book<'a> {
                 continue;
             }
             let moved = Some(Moved { to: line.day });
-            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), repeat: None, order: t.order, ..line });
+            out.push(Line { day: Some(day), until: None, time: t.time, dur: None, zoned: None, state: None, top: 0, moved, note: String::new(), remind: None, repeat: None, order: t.order, ..line });
         }
         Ok(out)
     }

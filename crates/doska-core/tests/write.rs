@@ -231,3 +231,27 @@ fn an_exclamation_makes_it_main() {
     rewrite(&mut st, &c, &id(4), "ещё одно", "ещё одно завтра", false);
     assert!(!words(&page(&st, &c, DAY)).contains(&"ещё одно"));
 }
+
+/// Окошко быстрого ввода: то же понимание, а в ответ — куда легло.
+#[test]
+fn a_quick_line_says_where_it_went() {
+    use doska_core::quick::{add, read, Quick};
+    let dir = Tmp::new();
+    let (mut st, c, mut colours) = (dir.store("a"), Clock::at(NOON, 0), Colours::default());
+    let q = |text: &str| Quick { text: text.into(), guess: true, ..Quick::default() };
+    let mut put = |q: &Quick| add(&mut st, &c, &mut colours, q).unwrap();
+    assert_eq!(put(&q("завтра в 15 каток")).said, "Записано: завтра, 15:00");
+    assert_eq!(put(&q("в 18 каток")).said, "Записано: сегодня, 18:00");
+    // Цвет подсказали слова — об этом тоже сказано.
+    assert_eq!((put(&q("завтра в 15 планёрка")).said, put(&q("планёрка")).said), ("Записано: завтра, 15:00, рабочее".into(), "Записано: сегодня, рабочее".to_string()));
+    let a = put(&Quick { note: "https://example.com".into(), pen: Ink::Work, ..q("Прочитать статью") });
+    assert_eq!((a.said.as_str(), a.day), ("Записано: сегодня", Some(d(DAY))));
+    assert_eq!(put(&q("каждый вторник в 9 пробежка")).said.replace('\u{a0}', " "), "Записано: каждый вторник, 9:00, с 29 декабря");
+    let today = page(&st, &c, DAY);
+    let l = today.lines().find(|l| l.text == "Прочитать статью").unwrap();
+    assert_eq!((l.note.as_str(), l.ink), ("https://example.com", Ink::Work));
+    // Подсказку сняли — слова остались текстом; пустое не записывается.
+    let r = read(&st, &c, &mut colours, &Quick { skip: vec!["завтра".into()], ..q("завтра ужин") }).unwrap();
+    assert_eq!((r.text.as_str(), r.parts.len()), ("завтра ужин", 0));
+    assert!(add(&mut st, &c, &mut colours, &q("  ")).is_err());
+}

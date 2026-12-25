@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <include layout="@layout/doska_card" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingStart="18dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="12dp">
+
+        <ImageView
+            android:id="@+id/doska_art"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="matrix" />
+
+        <ImageView
+            android:id="@+id/doska_wait"
+            android:layout_width="match_parent"
+            android:layout_height="22dp"
+            android:layout_gravity="bottom"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="matrix" />
+    </FrameLayout>
+
+    <include layout="@layout/doska_frame" />
+
+    <FrameLayout
+        android:id="@+id/doska_open"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</FrameLayout>
