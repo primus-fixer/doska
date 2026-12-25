@@ -463,7 +463,8 @@ def main(setup):
     app.main.locator(".sheet [aria-label='Следующий месяц']").click()
     for n in (12, 14):
         app.main.locator(".sheet .md:not(.other)").nth(n - 1).click()
-    until(lambda: app.main.locator(".setplan li").count() == 4, 5)
+    plan = lambda: app.main.locator(".setplan").inner_text().replace("\xa0", " ")  # noqa: E731
+    check("видно, что куда встанет", until(lambda: "12–14 янв" in plan() and "пт, 15 янв" in plan(), 5), plan())
     shot("02-набор")
     app.main.locator(".sheet .btn.primary").click()
     week = lambda: app.main.locator(".weekpage").inner_text()  # noqa: E731

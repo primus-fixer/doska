@@ -202,7 +202,10 @@ fn open_link(app: tauri::AppHandle, url: String) -> Res<()> {
     if !safe_link(&url) {
         return Err("Такую ссылку «Доска» не открывает".into());
     }
-    app.opener().open_url(url, None::<&str>).map_err(|e| format!("Не открылось: {e}"))
+    app.opener().open_url(url, None::<&str>).map_err(|e| {
+        eprintln!("ссылка не открылась: {e}");
+        "Открыть нечем: для этого нет приложения".into()
+    })
 }
 
 /// Кнопка уведомления: показать окно и страницу; `what` — `left`, если нужно ещё и недоделанное.

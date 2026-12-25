@@ -166,6 +166,18 @@ def set_time(text):
 # ---------- Экран «Доски» изнутри ----------
 
 
+def processes():
+    """Окно «Доски» и процессы, в которых WebView держит экраны."""
+    return sh(f"pidof {APP}").split() + sh("ps -A -o PID,NAME | grep sandboxed_process").split()[::2]
+
+
+def awake():
+    """Спрятанное приложение Android замораживает — и окно, и отдельно процесс с его экраном, — а проверка спрашивает экран и
+    тогда. Процесс «:day» — как у всех."""
+    for pid in processes():
+        sh(f"am unfreeze --sticky {pid}")
+
+
 class Page:
     def __init__(self):
         self.ws = None
@@ -184,18 +196,23 @@ class Page:
             raise RuntimeError("экран «Доски» не отвечает")
         self.ws = websocket.create_connection(url, timeout=15, suppress_origin=True)
         self.n = 0
-        until(lambda: self.js("!!window.__TAURI_INTERNALS__ && !!document.querySelector('.app')"), 30)
+        until(lambda: self.ask("!!window.__TAURI_INTERNALS__ && !!document.querySelector('.app')"), 30)
+        # Процесс экрана появляется вместе с ним.
+        awake()
 
     def js(self, code):
-        try:
-            return self.ask(code)
-        except websocket.WebSocketTimeoutException:
-            # Спрятанное приложение Android замораживает, иногда и вопреки просьбе. Не заморожено, а молчит — значит, зависло.
-            frozen = sh(f"cat /sys/fs/cgroup/uid_*/pid_{self.pid}/cgroup.freeze /sys/fs/cgroup/apps/uid_*/pid_{self.pid}/cgroup.freeze 2>/dev/null").split()
-            print("  «Доска» не ответила; заморожена:", frozen, sh(f"cat /proc/{self.pid}/wchan"), flush=True)
-            sh(f"am unfreeze --sticky {APP}")
-            self.connect()
-            return self.ask(code)
+        for go in range(3):
+            try:
+                return self.ask(code)
+            except websocket.WebSocketTimeoutException:
+                # Не заморожена, а молчит — значит, зависла: видно, на чём стоят её потоки.
+                state = {p: sh(f"cat /sys/fs/cgroup/uid_*/pid_{p}/cgroup.freeze /sys/fs/cgroup/apps/uid_*/pid_{p}/cgroup.freeze 2>/dev/null").strip() for p in processes()}
+                print("  «Доска» не ответила; заморожено (1 — да):", state, flush=True)
+                if go:
+                    print(sh(f"debuggerd -b {self.pid}")[:12000], flush=True)
+                awake()
+                self.connect()
+        return self.ask(code)
 
     def ask(self, code):
         self.n += 1
@@ -249,8 +266,7 @@ def touch(page, css, has=""):
 
 def launch(page):
     sh(f"am start -W -n {APP}/.MainActivity")
-    # Спрятанное приложение Android замораживает, а проверка спрашивает его экран и тогда. Процесс «:day» — как у всех.
-    sh(f"am unfreeze --sticky {APP}")
+    awake()
     page.connect()
 
 
@@ -484,7 +500,19 @@ def details(page):
     check("метка тоже, и карточка закрылась", line.get("tags") == ["dom"] and page.js("!document.querySelector('.sheet')"), line)
     check("на странице — 1/2", until(lambda: page.js("[...document.querySelectorAll('.entry .extras .num')].map(e => e.textContent).join()") == "1/2", 6))
     shot("11-доска")
-    touch(page, "[aria-label='Поиск']")
+    # Телефон из заметки — сразу в звонилке, номер уже набран.
+    page.call("line_change", id=line["id"], patch={"note": "Мастер Олег, 8 912 345-67-89"}, next=False, session=None)
+    page.js("location.reload()")
+    time.sleep(3)
+    page.connect()
+    touch(page, ".entry .extras")
+    touch(page, ".sheet .linkchip")
+    check("телефон из заметки — в звонилке", until(lambda: "dialer" in front(), 10) and until(lambda: find(lambda n: "912" in n.text), 8), front())
+    shot("11-звонилка")
+    launch(page)
+    touch(page, ".sheet .btn.primary")
+    touch(page, ".datebtns [aria-label='Поиск']")
+    touch(page, ".search-field input")
     sh("input text sozvon")
     found = "[...document.querySelectorAll('.fline .t')].map(e => e.textContent)"
     check("поиск: «sozvon» находит «созвон»", until(lambda: "созвон" in page.js(found), 10), page.js(found))
@@ -504,7 +532,8 @@ def details(page):
         touch(page, f".sheet .md:not(.other)[aria-label^='{n}']")
     time.sleep(1)
     shot("11-поставить")
-    check("видно, что куда встанет", page.js("document.querySelectorAll('.setplan li').length") == 4, page.js("document.querySelector('.sheet')?.textContent"))
+    plan = page.js("document.querySelector('.setplan')?.textContent").replace("\xa0", " ")
+    check("видно, что куда встанет", "12–14 янв" in plan and "пт, 15 янв" in plan, plan)
     touch(page, ".sheet .btn.primary")
     check("командировка — на своих днях", until(lambda: [x["text"] for x in page.lines("2027-01-13")] == ["Командировка"], 8), page.lines("2027-01-13"))
     check("и открыта её неделя", until(lambda: "Командировка" in (page.js("document.querySelector('.weekpage')?.textContent") or ""), 5))

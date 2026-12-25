@@ -72,6 +72,11 @@ fn a_word_is_found_in_any_form_and_place() {
     assert_eq!(shown(&hit(&mut ix, "#объект")), "[] ", "искали по метке — она и так ясна");
     assert_eq!(hit(&mut ix, "подписать").also.unwrap().what, Where::Sub);
 
+    add(&mut st, &c, line(6, "2026-12-25", "созвон"));
+    for q in ["созвонами", "sozvon", "cjpdjy"] {
+        assert_eq!(told(&find(&mut ix, &st, &c, q)), "25.12 созвон |  | ", "{q}");
+    }
+
     // Смайлик в JavaScript — два знака.
     add(&mut st, &c, line(5, "2026-12-25", "🎄 ёлка"));
     assert_eq!(find(&mut ix, &st, &c, "елку").ahead[0].spots, [(3, 7)]);

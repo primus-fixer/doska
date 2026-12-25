@@ -17,10 +17,12 @@ export function SetSheet({ pack }: { pack: Pack }) {
   const [first, setFirst] = useState<Day | null>(null);
   const [last, setLast] = useState<Day | null>(null);
   const [name, setName] = useState(event ?? '');
-  const [plan, setPlan] = useState<Planned[]>([]);
+  /** План и дни, для которых он посчитан. */
+  const [{ list: plan, of }, setPlan] = useState<{ list: Planned[]; of: string }>({ list: [], of: '' });
   /** Что решили сами: ставить строку или нет. */
   const [asked, setAsked] = useState<Record<number, boolean>>({});
   const end = last ?? first;
+  const days = `${first} ${end}`;
 
   useEffect(() => {
     if (!first) return;
@@ -28,7 +30,7 @@ export function SetSheet({ pack }: { pack: Pack }) {
     api.setPlan(id, first, end!).then(
       (p) => {
         if (!alive) return;
-        setPlan(p);
+        setPlan({ list: p, of: days });
         setAsked({});
       },
       (e) => alive && desk.say(String(e)),
@@ -48,11 +50,15 @@ export function SetSheet({ pack }: { pack: Pack }) {
   const n = plan.filter(on).length;
   const rows = `${n} ${plural(n, 'строку', 'строки', 'строк')}`;
   const put = async () => {
-    const skip = plan.flatMap((p, i) => (on(p, i) ? [] : [i]));
+    const seen = of === days ? plan.map(on) : null;
     desk.closeSheet();
     const done = await desk.act(
       (d: { n: number }) => `Поставлено: ${pack.name.toLowerCase()}, ${d.n} ${plural(d.n, 'строка', 'строки', 'строк')}`,
-      () => api.setPlace(id, first!, end!, event && name.trim() ? name : null, skip),
+      async () => {
+        // День выбрали только что, и на экране ещё прежний план: снятое в нём к новому не относится.
+        const put = seen ?? (await api.setPlan(id, first!, end!)).map((p) => p.on);
+        return api.setPlace(id, first!, end!, event && name.trim() ? name : null, put.flatMap((yes, i) => (yes ? [] : [i])));
+      },
     );
     if (!done) return;
     desk.setWeek(monday(first!));
