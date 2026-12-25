@@ -157,8 +157,13 @@ fn habits_have_their_own_widget() {
         assert_eq!(act(&mut st, &c, &Act::Habit { id: id(n) }).unwrap(), None);
     }
     let g = see(&st, false);
-    assert_eq!(tiles(&g), [("Зарядка".into(), true, 1.0, "3".into(), true), ("Читать".into(), false, 0.25, "5/20".into(), false), ("Бег".to_string(), true, 1.0, "3/4".to_string(), false)]);
+    assert_eq!(tiles(&g), [("Читать".into(), false, 0.25, "5/20".into(), false), ("Зарядка".into(), true, 1.0, "3".into(), true), ("Бег".to_string(), true, 1.0, "3/4".to_string(), false)]);
     assert_eq!(g.habits_sub, "отмечено 2 из 3");
+    // Отмеченные уходят вниз, но не из-под пальца: пока виджет не обновился сам, они на месте.
+    let (_, order) = glance(&Book::new(&st, &c), false, None, &["habits".into()]).unwrap();
+    assert_eq!(order, [id(2), id(1), id(3)]);
+    let still = glance(&Book::new(&st, &c), false, Some(&[id(1), id(2), id(3)]), &["habits".into()]).unwrap().0;
+    assert_eq!(still.habits.iter().map(|h| h.text.as_str()).collect::<Vec<_>>(), ["Зарядка", "Читать", "Бег"]);
     // Нажали ещё раз — отметка снята.
     act(&mut st, &c, &Act::Habit { id: id(1) }).unwrap();
     assert!(!see(&st, false).habits[0].on);

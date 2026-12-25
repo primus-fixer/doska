@@ -23,9 +23,11 @@ mod claude;
 mod cloud;
 mod day;
 mod find;
+mod habits;
 mod lan;
 mod names;
 mod nowindow;
+mod photos;
 mod ring;
 mod sets;
 
@@ -182,12 +184,15 @@ struct About {
     key_method: &'static str,
     device: String,
     records: u64,
+    /// Сколько фото и сколько байт занимают они все.
+    photos: (u64, u64),
 }
 
 #[tauri::command]
 fn about(state: State<'_, AppState>) -> Res<About> {
     let st = state.store()?;
-    Ok(About { version: APP_VERSION, key_method: kit_secure::method(), device: st.device().to_string(), records: st.event_count().map_err(err)? })
+    let photos = (doska_core::photos::count(&st)?, st.blobs_size().map_err(err)?.1);
+    Ok(About { version: APP_VERSION, key_method: kit_secure::method(), device: st.device().to_string(), records: st.event_count().map_err(err)?, photos })
 }
 
 /// Из текста дела открывается только то, что открывают браузер, звонилка и почта.
@@ -291,6 +296,8 @@ pub fn run() {
         // Без окна на Android: где база и какую библиотеку загружать; напоминания, виджеты и быстрый ввод.
         .plugin(tauri_plugin_kit_bg::init("doska_app_lib"))
         .plugin(tauri_plugin_doska_day::init())
+        // Печать, «Поделиться» и снимки HEIC на Android.
+        .plugin(tauri_plugin_kit_media::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -327,6 +334,7 @@ pub fn run() {
             lan::start(app.handle().clone());
             cloud::start(app.handle().clone());
             backup::start(app.handle().clone());
+            photos::start(app.handle().clone());
             #[cfg(desktop)]
             let why = desktop_start(app.handle());
             #[cfg(mobile)]
@@ -427,6 +435,16 @@ pub fn run() {
             claude::claude_bundle,
             find::find,
             find::tags,
+            habits::habits,
+            habits::habit_save,
+            habits::habit_mark,
+            habits::habit_move,
+            habits::habit_end,
+            habits::habit_remove,
+            photos::photo_add,
+            photos::photo_remove,
+            photos::blob_url,
+            photos::photo_share,
             sets::sets,
             sets::set_plan,
             sets::set_place,

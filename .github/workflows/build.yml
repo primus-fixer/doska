@@ -23,16 +23,16 @@ concurrency:
 jobs:
   # Установщик для Windows и APK для Android собирают общие сценарии kit (https://github.com/primus-fixer/kit).
   windows:
-    uses: primus-fixer/kit/.github/workflows/windows.yml@c94fbef906c6f90045e883368a2de5879614720e # kit 0.18.0
+    uses: primus-fixer/kit/.github/workflows/windows.yml@2088cdf5fecb4b9a104ef86014355e2a8a2ba04a # kit 0.18.0
     with:
       # Проверить, что «doska.exe --mcp» отвечает приложению Claude и знает этот инструмент.
       mcp-tool: add_line
   android:
-    uses: primus-fixer/kit/.github/workflows/android.yml@c94fbef906c6f90045e883368a2de5879614720e # kit 0.18.0
+    uses: primus-fixer/kit/.github/workflows/android.yml@2088cdf5fecb4b9a104ef86014355e2a8a2ba04a # kit 0.18.0
     with:
       title: Доска
       key-alias: doska
-      kit-ref: c94fbef906c6f90045e883368a2de5879614720e
+      kit-ref: 2088cdf5fecb4b9a104ef86014355e2a8a2ba04a
     secrets:
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -44,7 +44,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: primus-fixer/kit/.github/workflows/release.yml@c94fbef906c6f90045e883368a2de5879614720e # kit 0.18.0
+    uses: primus-fixer/kit/.github/workflows/release.yml@2088cdf5fecb4b9a104ef86014355e2a8a2ba04a # kit 0.18.0
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

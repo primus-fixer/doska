@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -13,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -22,6 +24,8 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.Base64
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -36,9 +40,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import io.github.primusfixer.kit.bg.Bg
 import io.github.primusfixer.kit.bg.BgReceiver
+import io.github.primusfixer.kit.media.Jpeg
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.min
 
 /**
@@ -54,6 +62,9 @@ class QuickActivity : Activity() {
     private lateinit var got: LinearLayout
     private lateinit var pens: LinearLayout
     private lateinit var more: TextView
+    private lateinit var save: TextView
+    private lateinit var strip: LinearLayout
+    private lateinit var shelf: View
 
     /** Какой ручкой пишут; взяли сами — слова её не меняют. */
     private var pen = "own"
@@ -62,8 +73,12 @@ class QuickActivity : Activity() {
     private val skip = LinkedHashSet<String>()
     /** Остальное из «Поделиться» — в заметку. */
     private var note = ""
-    /** Черновик хранится, только если окошко открыли писать, а не прислали в него текст. */
+    /** Черновик хранится, только если окошко открыли писать, а не прислали в него текст или снимок. */
     private var shared = false
+    /** Снимки из «Поделиться» и сколько их прислали: больше [MOST] к делу не прикрепить. */
+    private val photos = ArrayList<Photo>()
+    private var sent = 0
+    private val reader = Executors.newSingleThreadExecutor { Thread(it, "doska-photos") }
     private var done = false
     private var asked = 0
     private val main = Handler(Looper.getMainLooper())
@@ -93,21 +108,35 @@ class QuickActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!done && ::field.isInitialized && !shared) Day.keepDraft(this, field.text.toString())
-        // Ушли в другое приложение — окошко не висит поверх главного экрана.
-        if (!isChangingConfigurations && !isFinishing) finish()
+        // Ушли в другое приложение — окошко не висит поверх главного экрана. Пока записывается, снимки ещё нужны: разрешение
+        // на них пропадёт вместе с окошком.
+        if (!isChangingConfigurations && !isFinishing && !done) finish()
     }
 
-    /** Чем открыли: ручкой, плюсом или текстом из другого приложения. */
+    override fun onDestroy() {
+        super.onDestroy()
+        reader.shutdown()
+    }
+
+    /** Чем открыли: ручкой, плюсом, текстом или снимками из другого приложения. */
     private fun take(intent: Intent) {
         val chosen = intent.getStringExtra("pen") ?: ""
         pen = if (chosen == "work") "work" else "own"
         fixed = chosen.isNotEmpty()
         skip.clear()
-        shared = intent.action == Intent.ACTION_SEND
+        shared = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
         note = ""
-        if (shared) {
-            val words = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: ""
-            val title = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
+        val images = if (shared) images(intent) else emptyList()
+        photos.clear()
+        strip.removeAllViews()
+        sent = images.size
+        for (uri in images.take(MOST)) attach(uri)
+        val words = if (shared) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: "" else ""
+        // Галереи кладут в тему имя файла: словами оно не станет.
+        val title = if (shared && images.isEmpty()) intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: "" else ""
+        if (shared && images.isNotEmpty() && words.isBlank()) {
+            put("")
+        } else if (shared) {
             BgReceiver.run(this, null) { context ->
                 val split = Day.ask(context, "share", JSONObject().put("subject", title.take(1_000)).put("text", words.take(20_000)))
                 runOnUiThread {
@@ -123,10 +152,87 @@ class QuickActivity : Activity() {
     private fun put(text: String) {
         field.setText(text)
         field.setSelection(field.text.length)
-        more.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
-        more.text = "В заметку: ${note.replace('\n', ' ')}"
+        val extra = listOfNotNull(
+            if (note.isEmpty()) null else "В заметку: ${note.replace('\n', ' ')}",
+            if (sent > MOST) "Фото: первые $MOST из $sent" else null,
+        )
+        more.visibility = if (extra.isEmpty()) View.GONE else View.VISIBLE
+        more.text = extra.joinToString(". ")
         field.requestFocus()
         show(null)
+        read(false)
+    }
+
+    /* ---------- Снимки ---------- */
+
+    /** Снимок из «Поделиться»: читается сразу и уменьшается до того, каким его хранит «Доска». */
+    private class Photo {
+        val id: String = UUID.randomUUID().toString().take(8)
+        @Volatile var full: Jpeg.Made? = null
+        @Volatile var small: Jpeg.Made? = null
+
+        fun json(): JSONObject? {
+            val (a, b) = Pair(full ?: return null, small ?: return null)
+            return JSONObject()
+                .put("id", id)
+                .put("data", Base64.encodeToString(a.bytes, Base64.NO_WRAP))
+                .put("small", Base64.encodeToString(b.bytes, Base64.NO_WRAP))
+                .put("w", a.width)
+                .put("h", a.height)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun images(intent: Intent): List<Uri> {
+        if (intent.type?.startsWith("image/") != true) return emptyList()
+        val all: List<Uri?> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        else listOf(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        // Только то, что отдаёт другое приложение: путь к файлу мог бы вести и в папку самой «Доски».
+        return all.filterNotNull().filter { it.scheme == "content" }
+    }
+
+    private fun attach(uri: Uri) {
+        val photo = Photo()
+        photos.add(photo)
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(tones["inset"], 10f)
+            clipToOutline = true
+        }
+        val cross = words("×", 15f, Color.WHITE, 500).apply {
+            gravity = Gravity.CENTER
+            background = round(Color.argb(150, 0, 0, 0), 11f)
+        }
+        val tile = FrameLayout(this).apply {
+            contentDescription = "Убрать фото"
+            addView(image, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(cross, FrameLayout.LayoutParams(painter.px(22f), painter.px(22f), Gravity.TOP or Gravity.END).apply { setMargins(0, painter.px(4f), painter.px(4f), 0) })
+            setOnClickListener { drop(photo, this) }
+        }
+        strip.addView(tile, LinearLayout.LayoutParams(painter.px(64f), painter.px(64f)).apply { marginEnd = painter.px(8f) })
+        val app = applicationContext
+        reader.execute {
+            try {
+                val full = Jpeg.of(app, uri, SIDE)
+                // Маленький — из уже уменьшенного: большой снимок читается один раз.
+                val small = Jpeg.of(full.bytes, SMALL)
+                val seen = BitmapFactory.decodeByteArray(small.bytes, 0, small.bytes.size)
+                photo.full = full
+                photo.small = small
+                runOnUiThread { image.setImageBitmap(seen) }
+            } catch (e: Throwable) {
+                Log.w(Bg.TAG, "снимок: $e")
+                runOnUiThread {
+                    drop(photo, tile)
+                    if (!isFinishing) Toast.makeText(app, "Фото не открылось", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun drop(photo: Photo, tile: View) {
+        if (done || !photos.remove(photo)) return
+        strip.removeView(tile)
         read(false)
     }
 
@@ -158,12 +264,14 @@ class QuickActivity : Activity() {
         pens.removeAllViews()
         for ((k, name) in listOf("own" to "личное", "work" to "рабочее")) pens.addView(tool(k, name, k == ink))
         got.removeAllViews()
+        shelf.visibility = if (photos.isEmpty()) View.GONE else View.VISIBLE
         val parts = read?.optJSONArray("parts") ?: JSONArray()
         if (parts.length() == 0) {
-            got.addView(words("Сегодня. Можно с датой: «завтра в 15 созвон»", 13f, tones["ui-ink2"]))
+            val how = if (photos.isEmpty()) "Сегодня. Можно с датой: «завтра в 15 созвон»" else "Сегодня. Без слов — заметка «Фото»"
+            got.addView(words(how, 13f, tones["ui-ink2"]))
             return
         }
-        if (read!!.text("text").isEmpty()) got.addView(words("А что сделать?", 13f, tones["ui-ink2"]).apply { setPadding(0, 0, painter.px(8f), 0) })
+        if (read!!.text("text").isEmpty() && photos.isEmpty()) got.addView(words("А что сделать?", 13f, tones["ui-ink2"]).apply { setPadding(0, 0, painter.px(8f), 0) })
         for (i in 0 until parts.length()) got.addView(chip(parts.getJSONObject(i), ink))
     }
 
@@ -202,18 +310,28 @@ class QuickActivity : Activity() {
 
     private fun send() {
         if (done) return
-        if (field.text.isBlank()) {
+        if (field.text.isBlank() && photos.isEmpty()) {
             Day.keepDraft(this, "")
             return finish()
         }
         done = true
         val args = args(false).put("note", note)
+        val with = photos.toList()
+        // Снимки, присланные только что, могли ещё не дочитаться.
+        val ready = reader.submit {}
+        if (with.isNotEmpty()) save.text = "Записываю…"
         BgReceiver.run(this, null) { context ->
-            val said = Day.change(context, "add", args)?.text("wrote") ?: ""
+            ready.get()
+            val shots = with.mapNotNull { it.json() }
+            val said = Day.change(context, "add", args.put("photos", JSONArray(shots)))?.text("wrote") ?: ""
+            val lost = if (said.isNotEmpty() && shots.size < with.size) ". Не открылось фото: ${with.size - shots.size}" else ""
             runOnUiThread {
-                Toast.makeText(context, said.ifEmpty { "Не получилось записать. Откройте «Доску»" }, Toast.LENGTH_SHORT).show()
-                if (said.isEmpty()) done = false else {
-                    Day.keepDraft(context, "")
+                Toast.makeText(context, said.ifEmpty { "Не получилось записать. Откройте «Доску»" } + lost, Toast.LENGTH_SHORT).show()
+                if (said.isEmpty()) {
+                    done = false
+                    save.text = "Записать"
+                } else {
+                    if (!shared) Day.keepDraft(context, "")
                     finish()
                 }
             }
@@ -292,12 +410,19 @@ class QuickActivity : Activity() {
         }
         got = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         pens = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val save = words("Записать", 15f, tones["ui-bg"], 500).apply {
+        save = words("Записать", 15f, tones["ui-bg"], 500).apply {
             gravity = Gravity.CENTER
             background = RippleDrawable(ColorStateList.valueOf(fade(tones["ui-bg"], 0.25f)), round(tones["ui-ink"], 12f), null)
             setPadding(dp(18f), 0, dp(18f), 0)
             isFocusable = true
             setOnClickListener { send() }
+        }
+        strip = LinearLayout(this)
+        shelf = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(8f), 0, 0)
+            visibility = View.GONE
+            addView(strip)
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -308,6 +433,7 @@ class QuickActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 background = page()
                 setPadding(dp(20f), dp(8f), dp(20f), dp(12f))
+                addView(shelf, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 val rule = tones[if (style.hand.printed) "line" else "rule"]
                 addView(View(context).apply { setBackgroundColor(rule) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1.5f)))
@@ -345,5 +471,12 @@ class QuickActivity : Activity() {
         window.setLayout(MATCH_PARENT, MATCH_PARENT)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         show(null)
+    }
+
+    private companion object {
+        /** Стороны снимков и сколько их у дела — как в самой «Доске» (`app/src/photos.ts`, `doska_core::photos`). */
+        const val SIDE = 1600
+        const val SMALL = 320
+        const val MOST = 10
     }
 }

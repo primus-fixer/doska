@@ -276,6 +276,10 @@ fn a_shared_photo_becomes_a_note_or_a_line() {
     let of = |day: &str| page(&st, &c, day).lines().map(|l| (l.text.clone(), l.kind, l.photos.len())).collect::<Vec<_>>();
     assert_eq!(of(DAY), [("Фото".to_string(), Kind::Note, 2)]);
     assert_eq!(of("2026-12-25"), [("сверить щит".to_string(), Kind::Task, 1)]);
+    // Написали только день — заметка на тот день.
+    assert_eq!(add(&mut st, &c, &mut colours, &Quick { text: "послезавтра".into(), guess: true, ..Quick::default() }, &[shot(6)]).unwrap().said, "Записано: 26\u{a0}декабря");
+    let of = |day: &str| page(&st, &c, day).lines().map(|l| (l.text.clone(), l.kind, l.photos.len())).collect::<Vec<_>>();
+    assert_eq!(of("2026-12-26"), [("Фото".to_string(), Kind::Note, 1)]);
     assert_eq!((of("2026-12-29"), of("2027-01-05")), (vec![("обход".to_string(), Kind::Task, 1)], vec![("обход".to_string(), Kind::Task, 0)]));
     // Снимок не подошёл — не записано ничего.
     let bad = NewPhoto { full: b"GIF89a".to_vec(), ..shot(5) };

@@ -1,17 +1,17 @@
 // Команды приложения: вход, связь по Wi-Fi, облако, резервные копии и обновления — общие, из kit; страница дня — ниже
 // (`src-tauri/src/day.rs`). В браузере (`npm run dev`) вместо них — демо в памяти (demo.ts).
-import { backupCommands, cloudCommands, lockCommands, updateCommands, wifiCommands } from '@primus-fixer/kit/ui';
+import { backupCommands, cloudCommands, lockCommands, printPage, updateCommands, wifiCommands, type Paper } from '@primus-fixer/kit/ui';
 import type { Day } from './dates';
 import { demo } from './demo';
 import type { Rule } from './repeat';
 
-export { LOCKED, type LockStatus } from '@primus-fixer/kit/ui';
+export { LOCKED, type LockStatus, type Paper } from '@primus-fixer/kit/ui';
 
 /** Запущено внутри приложения (Tauri), а не в браузере. */
 export const inApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-/** О приложении — для экрана настроек. */
-export type About = { version: string; key_method: string; device: string; records: number };
+/** О приложении — для экрана настроек; `photos` — сколько фото и сколько байт они занимают. */
+export type About = { version: string; key_method: string; device: string; records: number; photos: [number, number] };
 
 export type Kind = 'task' | 'event' | 'note';
 export type Ink = 'own' | 'work';
@@ -67,8 +67,8 @@ export type Every = { rule: Rule; label: string; day: Day };
 export type Page = { day: Day | null; off: boolean; short: boolean; spans: Line[]; top: Line[]; rest: Line[] };
 /** День в календаре: выходной ли и что на нём стоит. */
 export type DaySum = { day: Day; off: boolean; short: boolean; dots: { ink: Ink; done: boolean }[] };
-/** repeat — удалили повтор с этого дня: его правило словами. */
-export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; repeat: string | null; at: number };
+/** repeat — удалили повтор с этого дня: его правило словами; habit — это привычка. */
+export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; repeat: string | null; habit: boolean; at: number };
 export type Now = {
   day: Day;
   time: string;
@@ -156,9 +156,6 @@ export type Habit = {
   run: { now: number; best: number };
 };
 export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind' | 'goal'>;
-
-/** Лист для печати: `wide` — на боку. */
-export type Paper = { size: 'A4' | 'A5'; wide: boolean; mono: boolean };
 
 /** Подошедшие слова: с какого знака и по какой, без него. */
 export type Spots = [number, number][];
@@ -265,7 +262,7 @@ const real = {
   photoShare: (id: string, name: string) => call<string>('photo_share', { id, name }),
 
   /** Печатает то, что лежит в `.paper-root`: на компьютере — окно печати WebView, на телефоне — печать Android. */
-  print: (name: string, paper: Paper) => (isMobileApp ? call<void>('print', { name, paper }) : Promise.resolve(window.print())),
+  print: (name: string, paper: Paper) => printPage(name, paper),
 
   // Коннектор Claude (`src-tauri/src/claude.rs`).
   claudeStatus: () => call<ClaudeStatus>('claude_status'),
@@ -290,7 +287,7 @@ const real = {
    * настройки, поставить виджет. */
   phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
   /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
-  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' }>('opened'),
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' }>('opened'),
   onOpened: (f: () => void) => on('opened', f),
   /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
   onChanged: (f: () => void) => on('changed', f),

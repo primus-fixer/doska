@@ -110,7 +110,7 @@ pub struct Tile {
 const MAX_ROWS: usize = 40;
 const MAX_DOTS: usize = 6;
 
-/// Собирает всё для виджетов. `keep` — порядок строк, который уже на экране: отмеченное в виджете дело стоит, где стояло, пока
+/// Собирает всё для виджетов. `keep` — порядок строк и привычек, который уже на экране: отмеченное в виджете стоит, где стояло, пока
 /// виджет не обновится сам. `placed` — какие виджеты стоят (`day`, `next`, `habits` и другие): по ним считается, когда
 /// обновить, а привычки без своего виджета и не читаются.
 /// Возвращает и порядок — его помнят до следующей отметки.
@@ -137,7 +137,7 @@ pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[Stri
         Some(_) => lines.sort_by_key(|l| spot(l).unwrap_or(usize::MAX)),
         None => lines.sort_by_key(|l| over(l)),
     }
-    let order: Vec<String> = lines.iter().map(|l| l.id.clone()).collect();
+    let mut order: Vec<String> = lines.iter().map(|l| l.id.clone()).collect();
     let rows = lines.iter().take(if hidden { 0 } else { MAX_ROWS }).map(|l| row(l, l.kind == Kind::Task && l.state.is_none() && past(l), today)).collect();
 
     let ahead = page.lines().filter(|l| l.moved.is_none() && l.state.is_none() && l.kind != Kind::Note);
@@ -178,8 +178,14 @@ pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[Stri
         })
         .collect();
 
-    let habits: Vec<View> = if stands("habits") { book.habits_of(today)?.into_iter().filter(|h| h.due(today)).collect() } else { Vec::new() };
+    let mut habits: Vec<View> = if stands("habits") { book.habits_of(today)?.into_iter().filter(|h| h.due(today)).collect() } else { Vec::new() };
     let marked = habits.iter().filter(|h| h.is_done(today)).count();
+    // Все не помещаются — первыми те, что ещё не отмечены.
+    match keep {
+        Some(k) => habits.sort_by_key(|h| k.iter().position(|id| *id == h.id).unwrap_or(usize::MAX)),
+        None => habits.sort_by_key(|h| h.is_done(today)),
+    }
+    order.extend(habits.iter().map(|h| h.id.clone()));
 
     let name = WEEKDAYS[weekday(today) as usize - 1];
     let out = Glance {

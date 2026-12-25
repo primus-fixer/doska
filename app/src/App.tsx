@@ -295,9 +295,10 @@ export default function App() {
     const open = () =>
       api.opened().then(
         ({ day, what }) => {
-          const { today, go, openDay, openSheet, openSets } = live.current;
+          const { today, go, openDay, openSheet, openSets, openHabits } = live.current;
           if (what === 'week') go('week');
           else if (what === 'sets') openSets();
+          else if (what === 'habits') openHabits(day || today);
           else if (what === 'left') {
             openDay(today);
             openSheet({ type: 'left' });

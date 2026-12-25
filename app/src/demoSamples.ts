@@ -4,7 +4,7 @@ import { add, diff, weekday, type Day } from './dates';
 
 /* ---------- Привычки ---------- */
 
-export type HabitRow = NewHabit & { id: string; from: Day; until: Day | null; marks: Count[] };
+export type HabitRow = NewHabit & { id: string; from: Day; until: Day | null; marks: Count[]; gone?: number };
 
 const EVERY = [1, 2, 3, 4, 5, 6, 7];
 /** Отметки «как в жизни»: с этой долей, одни и те же при каждом открытии. Где считают — не вышло, так сколько-то сделано. */

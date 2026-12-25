@@ -402,7 +402,7 @@ export const demoBook = {
       if (s) reRule(s, it.repeat!.day, null);
       else it.gone = Date.now();
     }),
-  lineRestore: (id: string) => act(null, () => void delete get(id).gone),
+  lineRestore: (id: string) => act(null, () => void delete (S.habits.find((h) => h.id === id) ?? get(id)).gone),
   lineUntrace: (id: string, d: Day) => act(null, () => void (S.traces = S.traces.filter((t) => t.line !== id || t.day !== d))),
   settle: () => act(null, () => void (S.settled = today())),
   undo: async (number: number | null) => {
@@ -412,7 +412,10 @@ export const demoBook = {
     history.length = at;
     return true;
   },
-  deleted: async (): Promise<Deleted[]> => S.items.filter((i) => i.gone).map((i) => ({ id: i.id, text: i.text, ink: i.ink, day: i.day, repeat: null, at: Math.floor(i.gone! / 1000) })),
+  deleted: async (): Promise<Deleted[]> =>
+    [...S.items.map((i) => ({ ...i, habit: false })), ...S.habits.map((h) => ({ ...h, day: null, habit: true }))]
+      .filter((i) => i.gone)
+      .map(({ id, text, ink, day, habit, gone }) => ({ id, text, ink, day, repeat: null, habit, at: Math.floor(gone! / 1000) })),
   dayStart: (hour: number) => act(null, () => void (start = hour)),
   dayHours: (from: number, to: number) => act(null, () => void (common.hours = [from, to])),
   tags: async () => known(),

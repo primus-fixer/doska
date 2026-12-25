@@ -19,7 +19,9 @@ const LAST: &str = "backup.last";
 /// Что посчитать в копии: пока всё по нулям, автокопия не делается. Слова — на экране (`screens/Backup.tsx`).
 fn counts(st: &Store) -> Counts {
     let (lines, days) = Book::count(st).unwrap_or_default();
-    Counts::of([("lines", lines), ("days", days)])
+    let habits = doska_core::habits::count(st).unwrap_or_default();
+    let photos = doska_core::photos::count(st).unwrap_or_default();
+    Counts::of([("lines", lines), ("days", days), ("habits", habits), ("photos", photos)])
 }
 
 pub fn copies(store: Arc<Mutex<Store>>, device: String) -> Copies {

@@ -44,6 +44,11 @@ pub struct NewPhoto {
     pub h: u32,
 }
 
+/// Сколько фото у всех строк — для сведений о копии и о том, сколько они занимают.
+pub fn count(st: &Store) -> Res<u64> {
+    st.conn().query_row("SELECT count(*) FROM items WHERE kind = 'photo' AND deleted = 0", [], |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64).map_err(text)
+}
+
 /// Подходит ли вложение: JPEG не больше предела.
 pub fn fits(mime: &str, data: &[u8]) -> bool {
     data.len() <= MAX_BYTES && kit_core::store::is_jpeg(mime, data)

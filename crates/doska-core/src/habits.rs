@@ -19,6 +19,7 @@ use crate::records::*;
 use crate::words::{plural, weekday};
 use crate::{text, Res};
 use jiff::civil::Date;
+use kit_core::store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -306,6 +307,12 @@ impl Book<'_> {
             until,
         }
     }
+}
+
+/// Сколько привычек — для сведений о резервной копии.
+pub fn count(st: &Store) -> Res<u64> {
+    let sql = "SELECT count(*) FROM items h WHERE h.kind = 'habit' AND h.deleted = 0 AND NOT EXISTS(SELECT 1 FROM items g WHERE g.kind = 'gone' AND g.id = h.id AND g.deleted = 0)";
+    st.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64).map_err(text)
 }
 
 /// С какого дня привычка идёт: когда завели — или первая отметка, если её поставили раньше.

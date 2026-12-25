@@ -12,7 +12,7 @@ object Go {
     const val WRITE = "io.github.primusfixer.doska.WRITE"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-    /** Открыть «Доску» на странице дня; `what` — `week`, `left` (недоделанное с прошлых дней) или ничего. */
+    /** Открыть «Доску» на странице дня; `what` — `week`, `sets`, `habits`, `left` (недоделанное с прошлых дней) или ничего. */
     fun openIntent(context: Context, day: String, what: String = ""): Intent {
         val main = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
         return Intent(OPEN, Uri.parse("doska://open/$what/$day"))

@@ -51,16 +51,17 @@ pub fn read(st: &Store, clock: &Clock, colours: &mut Colours, q: &Quick) -> Res<
 /// Записывает дело. Пустая строка — ошибка: записывать нечего. Снимки ([`NewPhoto`]) прикрепляются к нему, а одни, без
 /// слов, — это заметка «Фото».
 pub fn add(st: &mut Store, clock: &Clock, colours: &mut Colours, q: &Quick, photos: &[NewPhoto]) -> Res<Added> {
-    let bare = q.text.trim().is_empty();
-    if bare && photos.is_empty() {
+    if q.text.trim().is_empty() && photos.is_empty() {
         return Err("Нечего записывать".into());
     }
+    // К снимку написали только день — это тоже заметка «Фото», но на тот день.
+    let bare = !photos.is_empty() && read(st, clock, colours, q)?.text.trim().is_empty();
     let id = crate::new_id()?;
     let today = clock.today();
     let kind = if bare { Kind::Note } else { Kind::Task };
     let new = NewLine { id: id.clone(), day: Some(today), kind, ink: q.pen, note: q.note.clone(), ..NewLine::default() };
     let how = Reading { typing: false, ..q.how() };
-    let text = if bare { "Фото".into() } else { q.text.clone() };
+    let text = if bare { format!("Фото {}", q.text).trim_end().to_string() } else { q.text.clone() };
     let mut desk = Desk::new(st, clock);
     let (line, wrote) = desk.put_written(Written { id, text, new: Some(new), next: false, how }, colours)?;
     for p in photos {

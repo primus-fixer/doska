@@ -29,6 +29,15 @@ class Style(json: JSONObject) {
 
     fun markPath(name: String): String = marks.optString(name)
 
+    /** Клетка привычки закрашивается снизу, как мерный стакан, а не штрихами. */
+    val level: Boolean = marks.optBoolean("level")
+
+    /** Чем отмечена клетка привычки: у разных — разные штрихи. */
+    fun hatch(id: String): String {
+        val all = marks.optJSONArray("fill") ?: return ""
+        return if (all.length() == 0) "" else all.optString(Math.floorMod(id.hashCode(), all.length()))
+    }
+
     /** Почерк: `k` — поправка размера, `asc` и `desc` — из самого шрифта, `mid` — середина строчной буквы, по ней идёт черта. */
     class Hand(json: JSONObject) {
         val font: String = json.optString("font", "golos")

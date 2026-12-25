@@ -53,9 +53,9 @@ const regoal = (h: HabitRow): HabitRow => ({ ...h, marks: h.marks.map((m) => (m.
 export const demoHabits = {
   habits: async (from: Day, to: Day): Promise<Habit[]> =>
     state()
-      .habits.filter((h) => (startOf(h) <= to && (!h.until || h.until >= from)) || h.marks.some((m) => inRange(m.day, from, to)))
+      .habits.filter((h) => !h.gone && ((startOf(h) <= to && (!h.until || h.until >= from)) || h.marks.some((m) => inRange(m.day, from, to))))
       .map((h) => {
-        const { marks, ...rest } = h;
+        const { marks, gone, ...rest } = h;
         const here = marks.filter((m) => inRange(m.day, from, to));
         return { ...rest, done: doneOf({ ...h, marks: here }).sort(), counts: here.filter((m) => m.of > 1), plan: planOf(h, from, to), run: runOf(h) };
       }),
@@ -83,7 +83,7 @@ export const demoHabits = {
       return next;
     }),
   habitEnd: (id: string, until: Day | null) => change(id, (h) => ({ ...h, until })),
-  habitRemove: (id: string) => edit((list) => list.filter((h) => h.id !== id)),
+  habitRemove: (id: string) => change(id, (h) => ({ ...h, gone: Date.now() })),
 };
 
 /* ---------- Фото ---------- */

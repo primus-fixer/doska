@@ -155,7 +155,7 @@ export const demo: Api = {
     throw 'в демо обновлений нет';
   },
   onUpdateProgress: quiet,
-  about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
+  about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount(), photos: [3, 1_240_000] }),
   openLink: async (url) => void window.open(url, '_blank', 'noopener'),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,

@@ -59,7 +59,8 @@ object Notices {
 
     /** Кнопку нажали — уведомление убирается сразу, не дожидаясь базы. */
     fun pressed(context: Context, act: String, id: String) {
-        if (act == "toggle") return
+        // Знак и клетка в виджете: уведомление, если оно было, уберёт ответ ядра.
+        if (act == "toggle" || act == "habit") return
         val manager = NotificationManagerCompat.from(context)
         manager.cancel(if (act == "today_all") "morning" else if (act == "tomorrow_all") "evening" else id, ID)
         manager.cancel(SAID, ID)

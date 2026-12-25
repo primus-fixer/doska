@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UpdateSection } from '@primus-fixer/kit/ui';
+import { UpdateSection, bytesText } from '@primus-fixer/kit/ui';
 import { api, inApp, message, type About } from '../api';
 import * as book from '../book';
 import { useDeskContext } from '../desk';
@@ -69,6 +69,11 @@ export default function Settings({ prefs, setPrefs, theme, strike, setStrike, gu
           <p className="small muted">
             Страницы — в зашифрованной базе на устройстве{about ? `; ${METHOD[about.key_method] ?? about.key_method}` : ''}. На другие устройства они уходят только по Wi-Fi или через облако — зашифрованными.
           </p>
+          {!!about?.photos[0] && (
+            <p className="small muted">
+              Фото: {about.photos[0]}, вместе — {bytesText(about.photos[1])}. Удалённое фото занимает место ещё сутки, а фото удалённой строки — 30 дней.
+            </p>
+          )}
           {!inApp && <p className="small warn-text">Это демо в браузере: изменения пропадут после перезагрузки.</p>}
         </Cut>
         <p className="small muted3">
