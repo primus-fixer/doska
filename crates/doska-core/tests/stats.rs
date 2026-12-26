@@ -309,7 +309,7 @@ fn a_term_agrees_with_every_page() {
         let _ = match n % 6 {
             0 | 1 => desk.mark(&l.id, Some(State::Done)),
             2 => desk.mark(&l.id, Some(State::Dropped)),
-            3 => desk.send(&[l.id.clone()], Some(add_days(day, dice(20) as i32 - 5)), &Spot::Keep),
+            3 => desk.send(std::slice::from_ref(&l.id), Some(add_days(day, dice(20) as i32 - 5)), &Spot::Keep),
             4 => desk.change(&l.id, &Patch { text: Some(format!("Поправлена {n}")), ink: Some(Ink::Work), ..Patch::default() }, dice(2) == 0),
             _ => desk.remove(&l.id, dice(3) == 0),
         };
