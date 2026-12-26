@@ -183,7 +183,7 @@ export function Tray() {
 
 function Undated() {
   const desk = useDeskContext();
-  const list = book.linesOf(book.usePage(null));
+  const list = book.linesOf(desk.show(book.usePage(null)));
   return (
     <div className="undated" data-area="week" data-drop="someday">
       <span className="small">Без дня</span>

@@ -107,8 +107,12 @@ object Notices {
         for (i in 0 until buttons.length()) {
             val b = buttons.getJSONObject(i)
             val act = b.text("act")
-            // «Разобрать» открывает «Доску», остальное делается без неё.
-            val go = if (act == "sort") Go.open(context, day, "left") else Go.act(context, act, tag)
+            // «Разобрать» и «Итоги» открывают «Доску», остальное делается без неё.
+            val go = when (act) {
+                "sort" -> Go.open(context, day, "left")
+                "stats_week", "stats_month" -> Go.open(context, day, act)
+                else -> Go.act(context, act, tag)
+            }
             out.addAction(NotificationCompat.Action.Builder(null, b.text("label"), go).build())
         }
         return out.build()

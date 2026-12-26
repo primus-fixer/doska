@@ -37,7 +37,8 @@ pub struct Status {
     pub widgets: Vec<String>,
 }
 
-/// Страница, которую просили открыть: день («2026-12-25» или пусто) и что на ней — `week`, `left`, `sets`.
+/// Страница, которую просили открыть: день («2026-12-25» или пусто) и что на ней — `week`, `left`, `sets`, `habits`,
+/// `stats_week`, `stats_month`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Opened {

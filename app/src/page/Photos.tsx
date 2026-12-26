@@ -5,7 +5,7 @@ import { useDeskContext } from '../desk';
 import { useBlob } from '../photos';
 import { Icon } from '../ui';
 import { keepFocus } from './Line';
-import { seeded } from './Strike';
+import { seeded } from './seeded';
 
 /** `full` — снимок целиком, а не уменьшенный. */
 export function Picture({ photo, alt = '', full }: { photo: Photo; alt?: string; full?: boolean }) {

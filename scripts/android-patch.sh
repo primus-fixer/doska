@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Своя донастройка Android-проекта «Доски» — после общей из kit (название, иконки, разрешения сети, запрет копии
 # Android и targetSdk делает `kit/scripts/android-patch.sh`): клавиатура не закрывает строку, в которой пишут, страница не
-# заходит под часы, а значки строки состояния видно в любой теме «Доски».
+# заходит под часы, значки строки состояния видно в любой теме «Доски», а нажатие на виджет или уведомление открывает своё и
+# тогда, когда «Доску» запустило оно само.
 #
 #   bash scripts/android-patch.sh <gen/android>
 set -euo pipefail
@@ -30,6 +31,7 @@ if ! grep -q 'WindowInsetsCompat' "$ACTIVITY"; then
     echo "$PACKAGE"
     cat <<'KT'
 
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -42,6 +44,8 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Android закрывал процесс и теперь возвращает окно: нажатие, которое когда-то его открыло, уже старое.
+    if (savedInstanceState != null) intent = Intent(Intent.ACTION_MAIN)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
@@ -56,6 +60,12 @@ class MainActivity : TauriActivity() {
       val safe = Insets.of(bars.left, bars.top, bars.right, if (keyboard > 0) 0 else bars.bottom)
       left.setDisplayCutout(DisplayCutoutCompat(safe, null, null, null, null, Insets.NONE)).build()
     }
+  }
+
+  /** Новое нажатие приходит раньше, чем появятся плагины, если процесс запустило оно: они заберут его из окна (DayPlugin). */
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 
   override fun onWebViewCreate(webView: WebView) {

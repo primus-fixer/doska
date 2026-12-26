@@ -1,8 +1,9 @@
 // Наборы и поиск для демо в браузере — проще, чем в ядре (`doska_core::sets` и `find`).
-import type { Done, Found, Hit, Line, NewSet, Pack, Packs, Planned, Spots } from './api';
+import type { Done, Filter, Found, Hit, Line, NewSet, Pack, Packs, Planned, SaidHit, Spots } from './api';
 import { add, type Day } from './dates';
 import { TRIP, act, demoBook, live, state, today } from './demoBook';
 import { demoRead, stem } from './demoRead';
+import { fits, isOn } from './filter';
 
 /* ---------- Наборы ---------- */
 
@@ -45,9 +46,12 @@ const ask = (q: string) => {
 const spots = (text: string, words: string[]): Spots =>
   [...text.matchAll(/[\p{L}\p{N}]+/gu)].filter((m) => words.some((w) => plain(m[0]).startsWith(w))).map((m) => [m.index, m.index + m[0].length]);
 
-function look(q: string): Found {
+/** Сколько строк показать: больше на экране не нужно. */
+const MOST = 60;
+
+function look(q: string, filter: Filter): Found {
   const { tags, words } = ask(q);
-  if (!tags.length && !words.length) return { ahead: [], past: [], loose: [], all: 0, other: null };
+  if (!tags.length && !words.length && !isOn(filter)) return { ahead: [], past: [], loose: [], said: [], all: 0, other: null };
   const now = today();
   const found: Hit[] = [];
   // Повтор — один раз, ближайшим днём.
@@ -55,7 +59,7 @@ function look(q: string): Found {
   const near = (l: Line) => (l.day && l.day < now ? 1 : 0);
   for (const l of live().sort((a, b) => near(a) - near(b) || ((a.day ?? '') < (b.day ?? '') ? -1 : 1))) {
     const series = l.id.split('@')[0];
-    if (l.id.includes('@') && seen.has(series)) continue;
+    if ((l.id.includes('@') && seen.has(series)) || !fits(l, filter)) continue;
     const where = [['note', l.note], ...l.subs.map((s) => ['sub', s.text]), ...l.tags.map((t) => ['tag', `#${t}`])] as [NonNullable<Hit['also']>['what'], string][];
     const has = (text: string, w: string) => spots(text, [w]).length > 0;
     if (!words.every((w) => has(l.text, w) || where.some(([, t]) => has(t, w))) || !tags.every((t) => l.tags.some((x) => plain(x).startsWith(t)))) continue;
@@ -64,16 +68,25 @@ function look(q: string): Found {
     found.push({ ...l, spots: spots(l.text, words), also: also ? { what: also[0], text: also[1], spots: spots(also[1], words) } : null });
     seen.add(series);
   }
+  // Итоги своими словами — пока фильтра нет: ни цвета, ни меток у них нет.
+  const said: SaidHit[] = [];
+  if (words.length && !tags.length && !isOn(filter))
+    for (const w of [...state().words].sort((a, b) => (a.from < b.from ? 1 : -1))) {
+      if (w.term === 'days' || !words.every((x) => spots(w.text, [x]).length)) continue;
+      const text = w.text.split('\n').find((x) => spots(x, words).length)!.trim();
+      said.push({ term: w.term, from: w.from, text, spots: spots(text, words) });
+    }
   const by = (f: (l: Hit) => boolean) => found.filter(f);
-  return { ahead: by((l) => !!l.day && (l.until ?? l.day) >= now), past: by((l) => !!l.day && (l.until ?? l.day) < now).reverse(), loose: by((l) => !l.day), all: found.length, other: null };
+  const first = (list: Hit[]) => list.slice(0, MOST);
+  return { ahead: first(by((l) => !!l.day && (l.until ?? l.day) >= now)), past: first(by((l) => !!l.day && (l.until ?? l.day) < now).reverse()), loose: first(by((l) => !l.day)), said, all: found.length + said.length, other: null };
 }
 
 export const demoMore = {
-  find: async (q: string): Promise<Found> => {
-    const f = look(q);
+  find: async (q: string, filter: Filter): Promise<Found> => {
+    const f = look(q, filter);
     if (f.all) return f;
     const other = [...q].map((c) => (EN.includes(c) ? RU[EN.indexOf(c)] : c)).join('');
-    const again = other === q ? f : look(other);
+    const again = other === q ? f : look(other, filter);
     return again.all ? { ...again, other } : f;
   },
   sets: async (): Promise<Packs> => ({ list: state().sets, trip_off: state().tripOff }),

@@ -30,6 +30,7 @@ mod nowindow;
 mod photos;
 mod ring;
 mod sets;
+mod stats;
 
 #[cfg(desktop)]
 mod background;
@@ -451,6 +452,8 @@ pub fn run() {
             sets::set_save,
             sets::set_remove,
             sets::set_restore,
+            stats::stats,
+            stats::words_save,
             ring::reminders,
             ring::reminders_set,
             ring::reminder_test,

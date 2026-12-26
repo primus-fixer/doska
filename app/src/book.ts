@@ -1,7 +1,7 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Tag } from './api';
+import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type StatAsk, type Stats, type Tag } from './api';
 import type { Day } from './dates';
 import { marked } from './habits';
 
@@ -236,6 +236,23 @@ export const useSets = () => useRead<Packs>(api.sets);
 const NONE: Tag[] = [];
 /** Метки, которые уже есть: частые — первыми. */
 export const useTags = () => useRead<Tag[]>(api.tags) ?? NONE;
+
+/** Итоги за дни, о которых спросили. Пока читаются другие — прежние: экран не мигает; `null` в вопросе — не читать. */
+export function useStats(ask: StatAsk | null): Stats | null {
+  const v = useVersion();
+  const [got, set] = useState<Stats | null>(null);
+  const key = JSON.stringify(ask);
+  useEffect(() => {
+    if (!ask) return;
+    let alive = true;
+    inOrder(() => api.stats(ask)).then((s) => alive && !writing && set(s), complain);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, v]);
+  return got;
+}
 
 /** Который сейчас день и час; `null` — ещё не прочитано. */
 export function useNow(): Now | null {

@@ -49,6 +49,8 @@ fn pressed(app: &AppHandle, words: &str) {
         "" | "open" => crate::open_page(app, day, ""),
         // «Разобрать» — недоделанное с прошлых дней.
         "sort" => crate::open_page(app, day, "left"),
+        // «Итоги» недели или месяца, которые кончаются.
+        "stats_week" | "stats_month" => crate::open_page(app, day, act),
         _ => crate::ring::pressed(app, act, tag),
     }
 }

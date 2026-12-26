@@ -1,4 +1,4 @@
-"""«Доска» на настоящей Windows: установка, уведомления с кнопками, фото и печать, работа без окна, быстрый ввод, удаление.
+"""«Доска» на настоящей Windows: установка, уведомления с кнопками, фото, печать и итоги, работа без окна, быстрый ввод, удаление.
 
     python tests/device/windows.py doska-setup.exe
 
@@ -186,7 +186,7 @@ def bigger(width, height):
     time.sleep(2)
 
 
-KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "p": 0x50, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A, "/": 0xBF}
+KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "f": 0x46, "p": 0x50, "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A, "/": 0xBF}
 
 
 def press(*names):
@@ -501,6 +501,7 @@ def main(setup):
     habits(app, clsid)
     photos(app)
     paper(app)
+    totals(app, clsid)
 
     step("Без окна")
     app.main.locator(".titlebar button, .tb-btn").last.click()
@@ -551,6 +552,10 @@ def main(setup):
     shot("08-claude")
     app.main.locator(".toast-btn").click()
     check("«Вернуть» убирает", until(lambda: row.count() == 0, 6))
+    r, (n, of) = claude(app, "summary"), counted(app)
+    check("итоги недели — те же числа и свои слова", (r.get("done"), r.get("of")) == (n, of) and [w["text"] for w in r.get("words", [])] == [WORDS], (r, n, of))
+    r, (n, of) = claude(app, "summary", tag="щит"), counted(app, tags=["щит"])
+    check("и по метке", (r.get("done"), r.get("of")) == (n, of) == (1, 1), (r, n, of))
     app.kill()
     began = time.time()
     r = claude(app, "day_pages")
@@ -724,6 +729,75 @@ def paper(app):
     time.sleep(1.5)
     check("закрыли — страница на месте", until(lambda: page.locator(".sheet.print").count() == 1, 8))
     press("esc")
+    press("t")
+
+
+WORDS = "Стенд готов, акты ушли"
+
+
+def this_week(app):
+    day = datetime.date.fromisoformat(app.today())
+    first = day - datetime.timedelta(day.weekday())
+    return first.isoformat(), (first + datetime.timedelta(6)).isoformat()
+
+
+def stats(app, **only):
+    a, b = this_week(app)
+    return app.call("stats", ask={"term": "week", "from": a, "to": b, "before": [a, a], "filter": only})
+
+
+def counted(app, **only):
+    """Сколько сделано за эту неделю и сколько всего дел — по счёту ядра."""
+    of = [d[ink] for d in stats(app, **only)["days"] for ink in ("own", "work")]
+    return sum(x["done"] for x in of), sum(sum(x.values()) for x in of)
+
+
+def totals(app, clsid):
+    step("Итоги и фильтр")
+    page = app.main
+    for text, pen in [("Полить кактус", "own"), ("Сверить спецификацию #щит", "work"), ("Выписать пропуск", "work")]:
+        app.call("line_mark", id=app.write(text, pen=pen), mark="done", session=None)
+    # Записано мимо экрана — пусть перечитает.
+    page.reload()
+    page.wait_for_selector(".datehead", timeout=30000)
+    user32.SetForegroundWindow(window("Доска")[0])
+    big = lambda: tuple(int(x) for x in re.findall(r"\d+", page.locator(".st-big").inner_text()))  # noqa: E731
+    chip = lambda text: page.locator(".side-filter .chip", has_text=text).first.click()  # noqa: E731
+    press("s")
+    check("S — итоги недели, числа — как считает ядро", until(lambda: big() == counted(app), 8), (page.locator(".app").inner_text()[:300], counted(app)))
+    time.sleep(1)
+    shot("05-итоги")
+    press("f")
+    check("F — фильтр в меню, можно выбирать", until(lambda: page.evaluate("!!document.activeElement.closest('.side-filter .choices')"), 4))
+    chip("Рабочее")
+    check("только рабочее — и в числах", until(lambda: big() == counted(app, ink="work") != counted(app), 6), (big(), counted(app, ink="work")))
+    chip("#щит")
+    check("и только с меткой", until(lambda: big() == counted(app, ink="work", tags=["щит"]) == (1, 1), 6), (big(), counted(app, ink="work", tags=["щит"])))
+    press("t")
+    rows = lambda: page.locator(".leaf .entry .t").all_inner_texts()  # noqa: E731
+    check("на странице — тот же фильтр", until(lambda: rows() == ["Сверить спецификацию"], 6), rows())
+    shot("05-фильтр")
+    page.locator(".sift .link-btn").click()
+    check("«Сбросить» — всё на месте", until(lambda: "Полить кактус" in rows() and page.locator(".sift").count() == 0, 5), rows())
+
+    press("s")
+    page.locator(".st-words textarea").click()
+    type_(WORDS)
+    said = lambda: [w["text"] for w in stats(app)["words"]]  # noqa: E731
+    check("свои слова записались сами", until(lambda: said() == [WORDS], 6), said())
+    page.locator(".st-title button", has_text="Скопировать").click()
+    clip = lambda: subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"], capture_output=True).stdout.decode("utf-8", "replace").replace("\xa0", " ")  # noqa: E731
+    text = until(lambda: (c := clip()).startswith("Сделано за ") and c, 8)
+    check("«Скопировать» — сделанное списком", text and "Выписать пропуск" in text, clip()[:300])
+    shot("05-слова")
+    press("/")
+    type_("акты ушли")
+    line = page.locator(".fline.said")
+    check("поиск находит и слова", until(lambda: line.count() == 1, 6), page.locator(".searchbox").inner_text()[:300])
+    press("enter")
+    check("Enter открывает те итоги", until(lambda: page.locator(".st-words textarea").input_value() == WORDS, 6))
+    activate(clsid, f"stats_month|evening|{app.today()}")
+    check("«Итоги» в уведомлении открывают месяц", until(lambda: page.locator(".stathead .seg .on").inner_text() == "Месяц", 8), page.locator(".stathead").inner_text())
     press("t")
 
 

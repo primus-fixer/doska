@@ -6,7 +6,7 @@ use common::*;
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, NewLine, Patch};
 use doska_core::habits::{Amount, NewHabit};
-use doska_core::records::{Goal, Kind, Often};
+use doska_core::records::{Goal, Kind, Often, State};
 use doska_core::remind::{act, set_common, test, tick, Act, Notice, Prefs, Tick, Why};
 use doska_core::repeat::Rule;
 use doska_core::Store;
@@ -428,4 +428,38 @@ fn the_evening_remembers_habits() {
     mark(&mut st, &c, 2, DAY, 8);
     mark(&mut st, &c, 3, DAY, 25);
     assert_eq!(evening(&st, false), ["Осталось 1 дело из 1 | Сдать отчёт"]);
+}
+
+/// В воскресенье и в последний день месяца вечерний итог говорит и о них, а «Итоги» открывает «Доску».
+#[test]
+fn the_evening_sums_up_the_week_and_the_month() {
+    let evening = |st: &Store, day: &str, hidden: bool| {
+        let at = |t: &str| Clock::at(&format!("{day}T{t}[Europe/Moscow]"), 0);
+        tick(st, &at("20:00"), Why::Edit, hidden).unwrap();
+        tick(st, &at("21:00"), Why::Time, hidden).unwrap()
+    };
+    let prefs = Prefs { evening: Some(hm("21:00")), ..Prefs::default() };
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), clock("12:00"));
+    prefs.keep(&st).unwrap();
+    for (n, day) in [(1, "2026-12-21"), (2, "2026-12-22"), (3, "2026-12-27"), (4, "2026-12-29"), (5, "2027-01-04"), (6, "2027-01-26")] {
+        add(&mut st, &c, line(n, day, &format!("Дело {n}")));
+    }
+    for n in [1, 2, 5] {
+        Desk::new(&mut st, &c).mark(&id(n), Some(State::Done)).unwrap();
+    }
+    let t = evening(&st, "2026-12-27", false);
+    assert_eq!((said(&t), labels(&t.show[0])), (vec!["Осталось 1 дело из 1 | За неделю сделано 2 из 3 / Дело 3".to_string()], vec!["Всё на завтра", "Итоги"]));
+    assert_eq!((t.show[0].buttons[1].act.as_str(), t.show[0].day), ("stats_week", d("2026-12-27")));
+    // Счёт — не текст дел: PIN-код его не прячет.
+    assert_eq!(said(&evening(&st, "2026-12-27", true)), ["Осталось 1 дело из 1 | За неделю сделано 2 из 3"]);
+    // Сегодня дел не было — говорим только о месяце; в обычный пустой день молчим.
+    let t = evening(&st, "2026-12-31", false);
+    assert_eq!((said(&t), t.show[0].buttons[0].act.as_str(), t.show[0].buttons.len()), (vec!["За декабрь сделано 2 из 4 | ".to_string()], "stats_month", 1));
+    assert_eq!(evening(&st, "2026-12-30", false).show, []);
+    // 31 января 2027 года — и воскресенье, и конец месяца.
+    let t = evening(&st, "2027-01-31", false);
+    assert_eq!((said(&t), t.show[0].buttons[0].act.as_str()), (vec!["За неделю сделано 0 из 1 | За январь сделано 1 из 2".to_string()], "stats_month"));
+    // Неделя без дел — не повод звенеть.
+    assert_eq!(evening(&st, "2027-01-17", false).show, []);
 }

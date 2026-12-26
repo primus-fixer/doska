@@ -4,10 +4,12 @@ import type { Habit } from '../api';
 import { useHabits } from '../book';
 import { add, dayMonth, monday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { forHabits } from '../filter';
 import { amountOf, amountText, due, hasRun, isDone, partOf, runText } from '../habits';
 import { look, type Marks } from '../looks';
 import { Icon } from '../ui';
-import { calm, seeded } from './Strike';
+import { calm } from './Strike';
+import { seeded } from './seeded';
 
 /** Клетка: отмеченная — заштрихована, `part` — какая её часть. Штрихи у одной клетки всегда одни и те же. На бумаге знаки
  * свои — `marks`. */
@@ -54,7 +56,8 @@ export function HabitStrip({ day }: { day: Day }) {
   const week = monday(day);
   const all = useHabits(week, add(week, 6));
   const row = useRef<HTMLDivElement>(null);
-  const list = all?.filter((h) => due(h, day)) ?? [];
+  const { ink } = desk.filter;
+  const list = (forHabits(desk.filter) && all?.filter((h) => due(h, day) && (!ink || h.ink === ink))) || [];
   const n = list.length;
   // На телефоне привычки в одну линейку: видно с первой неотмеченной.
   useLayoutEffect(() => {

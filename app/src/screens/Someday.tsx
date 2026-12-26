@@ -3,13 +3,14 @@ import { api, type Pack, type SetLine } from '../api';
 import { linesOf, usePage, useSets } from '../book';
 import { plural } from '../dates';
 import { useDeskContext } from '../desk';
+import { FilterButton, FilterStrip } from '../page/Filter';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
 
 export default function SomedayScreen() {
-  const { wide, shelf, setShelf } = useDeskContext();
+  const { wide, shelf, setShelf, show, hidden } = useDeskContext();
   const page = usePage(null);
-  const n = linesOf(page).length;
+  const n = linesOf(show(page)).length;
   return (
     <div className="page">
       <section className="leaf">
@@ -30,7 +31,9 @@ export default function SomedayScreen() {
             ]}
             onChange={setShelf}
           />
+          {!wide && shelf === 'list' && <FilterButton />}
         </header>
+        {shelf === 'list' && <FilterStrip hidden={hidden([page])} />}
         <div className="leaf-scroll" key={shelf}>
           {shelf === 'list' ? <Rows day={null} area="list" /> : <Sets />}
         </div>

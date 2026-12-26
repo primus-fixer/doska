@@ -5,6 +5,7 @@ import { demoBackup, type CloudStatus, type LanView } from '@primus-fixer/kit/ui
 import { common, demoBook, demoCount } from './demoBook';
 import { demoHabits, demoPhotos } from './demoHabits';
 import { demoMore } from './demoMore';
+import { demoStats } from './demoStats';
 import { NAME } from './ui';
 
 let pin: string | null = null;
@@ -159,10 +160,11 @@ export const demo: Api = {
   openLink: async (url) => void window.open(url, '_blank', 'noopener'),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
-  // Наборы и поиск (demoMore.ts), привычки и фото (demoHabits.ts).
+  // Наборы и поиск (demoMore.ts), привычки и фото (demoHabits.ts), итоги (demoStats.ts).
   ...demoMore,
   ...demoHabits,
   ...demoPhotos,
+  ...demoStats,
   // Внутри чужой страницы печатать нельзя.
   print: async () => {
     if (window.self !== window.top) throw 'Здесь только просмотр: печатает сама «Доска»';

@@ -1,7 +1,7 @@
 // Строки одной страницы и чистое место под ними: нажали — пишете.
 import { useState, type ReactNode } from 'react';
 import type { Kind, Line } from '../api';
-import { usePage } from '../book';
+import { linesOf, usePage } from '../book';
 import type { Day } from '../dates';
 import { useDeskContext, type Edit } from '../desk';
 import { look } from '../looks';
@@ -35,7 +35,8 @@ const HINTS: Record<Kind, [string, string]> = {
  * строки этого вида: страница разложена по разделам. */
 export function Rows({ day, compact, area, spans = true, fold = false, part }: { day: Day | null; compact?: boolean; area: 'list' | 'week'; spans?: boolean; fold?: boolean; part?: Kind }) {
   const desk = useDeskContext();
-  const page = usePage(day);
+  const full = usePage(day);
+  const page = desk.show(full);
   const [open, setOpen] = useState(false);
   const edit = desk.edit && desk.edit.day === day ? desk.edit : null;
   // Пока строку пишут, она стоит в том разделе, где её начали, даже если вид уже другой.
@@ -59,6 +60,8 @@ export function Rows({ day, compact, area, spans = true, fold = false, part }: {
   if (here >= i) rows.push(<i key="drop" className="drop" />);
   const long = spans && (!part || part === 'event') ? (page?.spans ?? []) : [];
   const empty = !!page && !body.length && !long.length;
+  // Пусто из-за фильтра — страница или раздел не чистые.
+  const sifted = empty && linesOf(full).some(mine);
   const [hint, more] = part ? HINTS[part] : [day ? HINTS.task[0] : 'Здесь дела без даты', 'Новая строка'];
 
   return (
@@ -79,7 +82,7 @@ export function Rows({ day, compact, area, spans = true, fold = false, part }: {
         )}
       </div>
       <button type="button" className="blank" aria-label={more} onClick={() => desk.add(day, null, part && { kind: part })}>
-        <span>{empty ? hint : more}</span>
+        <span>{sifted ? 'По этому фильтру здесь ничего нет' : empty ? hint : more}</span>
       </button>
     </div>
   );

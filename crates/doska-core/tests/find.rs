@@ -5,12 +5,15 @@ use common::*;
 use doska_core::book::Book;
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, NewLine, Patch, SubEdit};
+use doska_core::filter::{Filter, Hide, What};
 use doska_core::find::{Found, Hit, Index, Where};
+use doska_core::records::{Ink, Kind, State, Term};
 use doska_core::repeat::Rule;
+use doska_core::stats::Words;
 use doska_core::Store;
 
 fn find(ix: &mut Index, st: &Store, c: &Clock, q: &str) -> Found {
-    ix.find(&Book::new(st, c), q).unwrap()
+    ix.find(&Book::new(st, c), q, &Filter::default()).unwrap()
 }
 
 /// Найденное словами: «28.12 Созвон | 20.12 Созвон вчерашний | - Без даты».
@@ -155,4 +158,70 @@ fn the_index_keeps_up() {
     Desk::new(&mut a, &c).sub(&id(2), "1", &SubEdit::Gone, false).unwrap();
     change(&mut a, &c, &id(2), note(""), false);
     assert_eq!((find(&mut ix, &a, &c, "квитанция").all, find(&mut ix, &a, &c, "5512").all), (0, 0));
+}
+
+/// С фильтром слово писать не обязательно; без фильтра пустой запрос ничего не находит.
+#[test]
+fn the_filter_works_with_words_and_without() {
+    let tmp = Tmp::new();
+    let (mut st, c, mut ix) = (tmp.store("aaaa"), Clock::at(NOON, 0), Index::default());
+    let tags = |t: &str| vec![t.to_string()];
+    add(&mut st, &c, NewLine { ink: Ink::Work, tags: tags("Объект"), top: true, ..line(1, "2026-12-24", "Отправить акты") });
+    add(&mut st, &c, NewLine { ink: Ink::Work, ..line(2, "2026-12-22", "Проверить акты") });
+    add(&mut st, &c, NewLine { tags: tags("дом"), top: true, ..line(3, "2026-12-26", "Купить лампу") });
+    add(&mut st, &c, NewLine { kind: Kind::Event, until: Some(d("2026-12-30")), ink: Ink::Work, ..line(4, "2026-12-28", "Командировка") });
+    add(&mut st, &c, NewLine { kind: Kind::Note, day: None, ..line(5, "2026-12-24", "Размеры шкафа") });
+    add(&mut st, &c, NewLine { repeat: Some(Rule::Day), ink: Ink::Work, ..line(6, "2026-12-20", "Планёрка") });
+    Desk::new(&mut st, &c).mark(&id(2), Some(State::Done)).unwrap();
+    let mut of = |st: &Store, q: &str, f: Filter| told(&ix.find(&Book::new(st, &c), q, &f).unwrap());
+    let f = Filter::default;
+    let work = || Filter { ink: Some(Ink::Work), ..f() };
+    assert_eq!(of(&st, "", work()), "24.12 Отправить акты, 24.12 Планёрка, 28.12 Командировка | 22.12 Проверить акты | ", "повтор — один раз");
+    assert_eq!(of(&st, "акты", work()), "24.12 Отправить акты | 22.12 Проверить акты | ");
+    assert_eq!(of(&st, "акты", Filter { hide: vec![Hide::Done], ..work() }), "24.12 Отправить акты |  | ");
+    assert_eq!(of(&st, "", Filter { tags: tags("объект"), ..f() }), "24.12 Отправить акты |  | ");
+    assert_eq!(of(&st, "", Filter { tags: vec!["ОБЪЕКТ".into(), "дом".into()], ..f() }), "24.12 Отправить акты, 26.12 Купить лампу |  | ");
+    assert_eq!(of(&st, "", Filter { what: vec![What::Event, What::Note], ..f() }), "28.12 Командировка |  | - Размеры шкафа");
+    assert_eq!(of(&st, "", Filter { what: vec![What::Main], ..f() }), "24.12 Отправить акты, 26.12 Купить лампу |  | ");
+    assert_eq!(of(&st, "", Filter { hide: vec![Hide::Repeat], ..work() }), "24.12 Отправить акты, 28.12 Командировка | 22.12 Проверить акты | ");
+    assert_eq!((of(&st, "", f()), of(&st, "лампу", work())), (" |  | ".into(), " |  | ".into()));
+
+    // Сегодня планёрка отмечена — «без сделанного» показывает завтрашнюю; главной сделали послезавтрашнюю — находится она.
+    let day = |d: &str| format!("{}@{d}", id(6));
+    Desk::new(&mut st, &c).mark(&day("2026-12-24"), Some(State::Done)).unwrap();
+    Desk::new(&mut st, &c).star(&day("2026-12-26"), true).unwrap();
+    assert_eq!(of(&st, "планёрка", Filter { hide: vec![Hide::Done], ..f() }), "25.12 Планёрка |  | ");
+    assert_eq!(of(&st, "", Filter { what: vec![What::Main], ..work() }), "24.12 Отправить акты, 26.12 Планёрка |  | ");
+    // Дело перенесли — главным оно остаётся на новой странице; снятая звёздочка из поиска уходит.
+    send(&mut st, &c, 3, Some("2026-12-29"));
+    assert_eq!(of(&st, "", Filter { what: vec![What::Main], ink: Some(Ink::Own), ..f() }), "29.12 Купить лампу |  | ");
+    Desk::new(&mut st, &c).star(&id(3), false).unwrap();
+    assert_eq!(of(&st, "", Filter { what: vec![What::Main], ink: Some(Ink::Own), ..f() }), " |  | ");
+}
+
+#[test]
+fn own_words_are_found_too() {
+    let tmp = Tmp::new();
+    let (mut a, mut b, c, mut ix) = (tmp.store("aaaa"), tmp.store("bbbb"), Clock::at(NOON, 0), Index::default());
+    let say = |st: &mut Store, term, day: &str, text: &str| Desk::new(st, &c).say(&Words { term, from: d(day), text: text.into() }).unwrap();
+    add(&mut a, &c, line(1, "2026-12-24", "Доделать смету"));
+    say(&mut a, Term::Week, "2026-12-14", "Смету доделал, акты ушли.\nПисьма откладывал до пятницы — отвечать на них с утра.");
+    say(&mut a, Term::Month, "2026-11-01", "Две недели съел стенд.");
+    let f = find(&mut ix, &a, &c, "смета");
+    assert_eq!((f.all, f.ahead.len(), f.said.len()), (2, 1, 1));
+    let s = &f.said[0];
+    assert_eq!((s.term, s.from, s.text.as_str(), s.spots.clone()), (Term::Week, d("2026-12-14"), "Смету доделал, акты ушли.", vec![(0, 5)]));
+    assert_eq!(find(&mut ix, &a, &c, "письмо").said[0].text, "Письма откладывал до пятницы — отвечать на них с утра.", "только строчка со словом");
+    assert_eq!((find(&mut ix, &a, &c, "#смета").all, find(&mut ix, &a, &c, "").all), (0, 0));
+    assert_eq!(ix.find(&Book::new(&a, &c), "стенд", &Filter { ink: Some(Ink::Work), ..Filter::default() }).unwrap().all, 0, "под фильтром слов нет: они ничьи");
+    // Последние — первыми; поправленное и пришедшее с другого устройства — тоже находится.
+    say(&mut a, Term::Week, "2026-12-21", "Стенд показали");
+    assert_eq!(find(&mut ix, &a, &c, "стенда").said.iter().map(|s| (s.term, s.from)).collect::<Vec<_>>(), [(Term::Week, d("2026-12-21")), (Term::Month, d("2026-11-01"))]);
+    say(&mut a, Term::Week, "2026-12-21", "");
+    assert_eq!(find(&mut ix, &a, &c, "показали").all, 0);
+    sync(&mut a, &mut b);
+    say(&mut b, Term::Year, "2026-05-05", "Год прошёл не зря");
+    sync(&mut a, &mut b);
+    assert_eq!(find(&mut ix, &a, &c, "год").said[0].from, d("2026-01-01"));
+    assert_eq!(find(&mut Index::default(), &b, &c, "ujl").said.len(), 1, "и в другой раскладке");
 }

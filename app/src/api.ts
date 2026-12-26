@@ -157,12 +157,61 @@ export type Habit = {
 };
 export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind' | 'goal'>;
 
+/** Виды строк для фильтра; `main` — главное. */
+export type What = Kind | 'main';
+/** Фильтр: личное или рабочее, любой из видов, любая из меток; `hide` — что убрать: сделанное, повторы. */
+export type Filter = { ink: Ink | null; what: What[]; tags: string[]; hide: ('done' | 'repeat')[] };
+
+/** За сколько подводят итоги; `days` — за свои дни. */
+export type Term = 'week' | 'month' | 'year' | 'days';
+/** Что посчитать: дни, такие же дни раньше и какие дела. */
+export type StatAsk = { term: Term; from: Day; to: Day; before: [Day, Day]; filter: Filter };
+/** Личное и рабочее порознь. */
+export type Both<T> = Record<Ink, T>;
+/** Дела за день: сделано, не сделано, ещё впереди, вычеркнуто. */
+export type Tally = { done: number; left: number; ahead: number; dropped: number };
+/** Дело в итогах: `main` — было главным, `moves` — сколько раз его переносили, `repeat` — это повтор. */
+export type StatLine = { id: string; day: Day; ink: Ink; text: string; main: boolean; moves: number; repeat: boolean };
+/** Написанное своими словами; `from` — первый день недели, месяца или года. */
+export type Words = { term: Term; from: Day; text: string };
+export type Stats = {
+  term: Term;
+  from: Day;
+  to: Day;
+  /** Самая ранняя страница, на которой что-то есть: дальше назад смотреть нечего. */
+  first: Day | null;
+  days: ({ day: Day; off: boolean } & Both<Tally>)[];
+  /** Те же дни раньше: сколько сделано и сколько было всего. */
+  before: Both<[number, number]>;
+  /** Главные дела: сделано и всего. */
+  main: Both<[number, number]>;
+  /** Занято по часам, минут; `all` — пересечения личного и рабочего считаются один раз. */
+  busy: Both<number> & { all: number };
+  /** Сколько дел ушло на другой день хотя бы раз. */
+  moved: Both<number>;
+  /** Метки: сделано и всего. */
+  tags: ({ name: string } & Both<[number, number]>)[];
+  /** События на несколько дней. */
+  events: { id: string; day: Day; until: Day; ink: Ink; text: string }[];
+  /** Сделанное, по дням; за много дней — только главное. */
+  done: StatLine[];
+  /** Не сделанное на прошлых страницах; за много дней не перечисляется. */
+  left: StatLine[];
+  /** Ушедшее дальше этого периода и ещё не сделанное; `to` — где оно теперь (null — «Когда-нибудь»). */
+  later: (StatLine & { to: Day | null })[];
+  /** Своими словами: за этот период и за недели или месяцы внутри него. */
+  words: Words[];
+};
+
 /** Подошедшие слова: с какого знака и по какой, без него. */
 export type Spots = [number, number][];
 /** Найденная строка; `also` — слово нашлось не в тексте. */
 export type Hit = Line & { spots: Spots; also: { what: 'note' | 'sub' | 'tag'; text: string; spots: Spots } | null };
-/** Что нашлось: впереди, на прошлых страницах, без даты; `all` — сколько всего, `other` — искали в другой раскладке. */
-export type Found = { ahead: Hit[]; past: Hit[]; loose: Hit[]; all: number; other: string | null };
+/** Слово нашлось в итогах своими словами: за какой срок и строчка с ним. */
+export type SaidHit = Words & { term: Exclude<Term, 'days'>; spots: Spots };
+/** Что нашлось: впереди, на прошлых страницах, без даты, в итогах; `all` — сколько всего, `other` — искали в другой
+ * раскладке. */
+export type Found = { ahead: Hit[]; past: Hit[]; loose: Hit[]; said: SaidHit[]; all: number; other: string | null };
 
 /** Что показывать на этом устройстве: `morning` и `evening` — во сколько, null — не нужно; `open` — текст дел и при
  * PIN-коде. */
@@ -231,8 +280,8 @@ const real = {
 
   // Метки, поиск и наборы (`src-tauri/src/find.rs` и `sets.rs`).
   tags: () => call<Tag[]>('tags'),
-  /** Пустой запрос готовит слова заранее: первый поиск самый долгий. */
-  find: (q: string) => call<Found>('find', { q }),
+  /** Пустой запрос без фильтра готовит слова заранее: первый поиск самый долгий. С фильтром — все подходящие строки. */
+  find: (q: string, filter: Filter) => call<Found>('find', { q, filter }),
   sets: () => call<Packs>('sets'),
   setPlan: (id: string, first: Day, last: Day) => call<Planned[]>('set_plan', { id, first, last }),
   /** Ставит набор: `name` — как назвать событие, `skip` — какие строки плана не ставить; `n` — сколько встало. */
@@ -252,6 +301,11 @@ const real = {
   /** Последний день; null — идёт дальше. */
   habitEnd: (id: string, until: Day | null) => call<Done>('habit_end', { id, until }),
   habitRemove: (id: string) => call<Done>('habit_remove', { id }),
+
+  // Итоги (`src-tauri/src/stats.rs`).
+  stats: (ask: StatAsk) => call<Stats>('stats', { ask }),
+  /** Своими словами; пусто — убрать. `session` — всё написанное подряд возвращается одним «Вернуть». */
+  wordsSave: (words: Words, session: string | null) => call<Done>('words_save', { words, session }),
 
   // Фото (`src-tauri/src/photos.rs`).
   photoAdd: (line: string, photo: NewPhoto, session: string | null) => call<Done>('photo_add', { line, photo, session }),
@@ -287,7 +341,7 @@ const real = {
    * настройки, поставить виджет. */
   phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
   /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
-  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' }>('opened'),
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' | 'stats_week' | 'stats_month' }>('opened'),
   onOpened: (f: () => void) => on('opened', f),
   /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
   onChanged: (f: () => void) => on('changed', f),

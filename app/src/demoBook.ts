@@ -1,7 +1,8 @@
 // Страница дня для демо в браузере: то же, что делает ядро (`doska_core::book` и `edit`), но в памяти и проще — для
 // разработки экранов без Tauri. Настоящие правила — в ядре; расхождение — ошибка здесь.
-import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Written } from './api';
+import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Words, Written } from './api';
 import { add, clock as short, dayMonth, daysIn, diff, make, parts, toMin, weekday, whenText, type Day } from './dates';
+import { samplePast } from './demoPast';
 import { demoRead } from './demoRead';
 import { sample as photos, sampleHabits, type HabitRow } from './demoSamples';
 import { ruleText, type Rule } from './repeat';
@@ -10,10 +11,12 @@ type Item = Line & { order: number; gone?: number };
 type Trace = { line: string; day: Day; time: string | null; order: number };
 /** Серия повторов: правила по дням, с которых они действуют; `null` — дальше серии нет. */
 type Series = { id: string; base: Item; rules: [Day, Rule | null][] };
-export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean; habits: HabitRow[] };
+export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean; habits: HabitRow[]; words: Words[] };
 
 // `?now=2026-12-24T23:59:50` — открыть в другое время: посмотреть полночь или чужой день. Часы идут как обычно.
-const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('now');
+// `?past=0` — без прожитого года: только три прошлых дня.
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const asked = params.get('now');
 // Время не разобрать — как будто его и не называли.
 const shift = asked ? new Date(asked).getTime() - Date.now() || 0 : 0;
 const clock = () => new Date(Date.now() + shift);
@@ -122,8 +125,19 @@ const weekly = (d: number, text: string, more: Partial<Item>): Series => {
   return { id: base.id, base, rules: [[day(d), { every: 'week', days: [weekday(day(d)) + 1] }]] };
 };
 
-let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null, sets: [TRIP, GUESTS], tripOff: false, habits: sampleHabits(T) };
-S.traces[0].line = S.items[7].id;
+const recent = sample();
+const past = params.get('past') === '0' ? null : samplePast(T, day(-4), day(-400), (d, text, more) => ({ ...row(null, text, more), day: d }));
+
+let S: State = {
+  items: [...recent, ...(past?.items ?? [])],
+  series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })],
+  traces: [{ line: recent[7].id, day: day(-3), time: null, order: 1.5 }, ...(past?.traces ?? [])],
+  settled: past && day(-1),
+  sets: [TRIP, GUESTS],
+  tripOff: false,
+  habits: sampleHabits(T),
+  words: past?.words ?? [],
+};
 
 /* ---------- Повторы: строки появляются, когда на их день посмотрели ---------- */
 
@@ -155,7 +169,8 @@ function hits(r: Rule, start: Day, d: Day, id: string): boolean {
 const ruleAt = (s: Series, d: Day) => [...s.rules].reverse().find(([from]) => from <= d) ?? s.rules[0];
 const first = (r: Rule, from: Day, id: string) => Array.from({ length: 800 }, (_, i) => add(from, i)).find((d) => hits(r, from, d, id));
 /** Ставит на день `d` строки серий, которых там ещё нет. */
-function grow(d: Day) {
+function grow(d: Day | null) {
+  if (!d) return;
   for (const s of S.series) {
     const [from, rule] = ruleAt(s, d);
     const id = `${s.id}@${d}`;
@@ -205,6 +220,8 @@ export function act(session: string | null, f: () => void | Partial<Done>): Prom
   }
   const last = history[history.length - 1];
   if (!session || last?.session !== session) history.push({ n: ++count, session, was });
+  // Копия всех строк на каждое действие: сотни в памяти не нужны.
+  if (history.length > 80) history.shift();
   return Promise.resolve({ undo: history[history.length - 1].n, line: null, went: null, full: false, ...more });
 }
 
@@ -216,18 +233,33 @@ const get = (id: string) => {
   return it;
 };
 const covers = (i: Line, d: Day | null) => i.day === d || !!(i.until && d && i.day && i.day <= d && d <= i.until);
-/** Выходные и новогодние праздники; переносы по годам знает ядро (`kit_core::calendar`). */
-const isOff = (d: Day) => weekday(d) > 4 || (d.slice(5) >= '01-01' && d.slice(5) <= '01-08') || d === '2026-12-31';
+/** Нерабочие будни — те же, что в календаре ядра (`kit_core::calendar`); суббота 20 февраля 2027 года — рабочая. */
+const HOLIDAYS: Record<string, string> = {
+  2026: '01-01 01-02 01-05 01-06 01-07 01-08 01-09 02-23 03-09 05-01 05-11 06-12 11-04 12-31',
+  2027: '01-01 01-04 01-05 01-06 01-07 01-08 02-22 02-23 03-08 05-03 05-10 06-14 11-04 11-05 12-31',
+};
+const isOff = (d: Day) => (weekday(d) > 4 && d !== '2027-02-20') || !!HOLIDAYS[d.slice(0, 4)]?.includes(d.slice(5));
 const byOrder = (a: Item, b: Item) => a.order - b.order || (a.id < b.id ? -1 : 1);
 const slots = (d: Day | null) => live().filter((i) => i.day === d && i.top > 0 && i.kind === 'task');
 const free = (d: Day) => [1, 2, 3].find((k) => !slots(d).some((i) => i.top === k)) ?? 0;
 
-function page(d: Day | null): Page {
-  if (d) grow(d);
+/** Строки по дням: чтобы собрать год, не перебирают все строки на каждый день. */
+function byDay(): (d: Day | null) => Item[] {
+  const days = new Map<Day | null, Item[]>();
+  const long: Item[] = [];
+  for (const i of live()) {
+    const list = i.until ? long : (days.get(i.day) ?? []);
+    list.push(i);
+    if (!i.until) days.set(i.day, list);
+  }
+  return (d) => [...long.filter((i) => covers(i, d)), ...(days.get(d) ?? [])];
+}
+
+function page(d: Day | null, on = (grow(d), byDay())): Page {
   const traces = S.traces
     .filter((t) => t.day === d)
-    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], photos: [], order: t.order })));
-  const all = [...live().filter((i) => covers(i, d)), ...traces].sort(byOrder);
+    .flatMap((t) => S.items.filter((i) => i.id === t.line && !i.gone && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', subs: [], photos: [], order: t.order })));
+  const all = [...on(d), ...traces].sort(byOrder);
   const spans = all.filter((i) => i.until);
   const top = all.filter((i) => i.top && !i.until).sort((a, b) => a.top - b.top);
   const rest = all.filter((i) => !i.until && !i.top);
@@ -320,7 +352,11 @@ const leftovers = (): Line[] =>
 
 export const demoBook = {
   now: async () => now(),
-  pages: async (days: (Day | null)[]) => days.map(page),
+  pages: async (days: (Day | null)[]) => {
+    days.forEach(grow);
+    const on = byDay();
+    return days.map((d) => page(d, on));
+  },
   days: async (from: Day, to: Day): Promise<DaySum[]> =>
     Array.from({ length: diff(from, to) + 1 }, (_, i) => add(from, i)).map((d) => (grow(d), {
       day: d,
@@ -350,7 +386,7 @@ export const demoBook = {
       const r = demoRead(w.text, today(), w.how);
       if (!r.text) Object.assign(r, { ...demoRead('', today(), w.how), text: w.text });
       const ink = r.ink ?? w.how.pen;
-      if (w.new) S.items.push(row(null, r.text, { id: w.id, day: page, ink: w.new.ink, kind: w.new.kind, time: w.new.time ?? null, dur: w.new.dur ?? null, top: w.new.top && page ? free(page) : 0, order: w.new.after ? orderAt(page, nextAfter(page, w.new.after), w.id) : lastOrder() }));
+      if (w.new) S.items.push(row(null, r.text, { id: w.id, day: page, ink: w.new.ink, kind: w.new.kind, time: w.new.time ?? null, dur: w.new.dur ?? null, tags: w.new.tags ?? [], top: w.new.top && page ? free(page) : 0, order: w.new.after ? orderAt(page, nextAfter(page, w.new.after), w.id) : lastOrder() }));
       if (r.day && r.day !== page && !r.repeat) send([w.id], r.day, 'end', w.how.was !== null);
       const tags = r.tags.length ? { tags: [...get(w.id).tags, ...r.tags] } : {};
       change(w.id, { text: r.text, ink, ...(r.kind && { kind: r.kind }), ...(r.time && { time: r.time, zone: null }), ...(r.dur && { dur: r.dur }), ...tags }, w.next);

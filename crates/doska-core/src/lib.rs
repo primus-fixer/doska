@@ -8,15 +8,16 @@
 //!
 //! Страница дня: записи — [`records`], чтение — [`book`], правки и «Вернуть» — [`edit`], место строки — [`order`],
 //! часы и пояса — [`clock`], правила повторов — [`repeat`], разбор строки — [`parse`], цвет по словам — [`ink`], метки —
-//! [`tags`], даты словами — [`words`], наборы — [`sets`], поиск — [`find`], напоминания — [`remind`], виджеты телефона —
-//! [`glance`], быстрый ввод — [`quick`], привычки — [`habits`], фото — [`photos`], коннектор Claude — [`mcp`], а что он
-//! делал — [`journal`].
+//! [`tags`], даты словами — [`words`], наборы — [`sets`], поиск — [`find`], фильтр — [`filter`], итоги — [`stats`],
+//! напоминания — [`remind`], виджеты телефона — [`glance`], быстрый ввод — [`quick`], привычки — [`habits`], фото —
+//! [`photos`], коннектор Claude — [`mcp`], а что он делал — [`journal`].
 
 use std::path::Path;
 
 pub mod book;
 pub mod clock;
 pub mod edit;
+pub mod filter;
 pub mod find;
 pub mod glance;
 pub mod habits;
@@ -31,6 +32,7 @@ pub mod records;
 pub mod remind;
 pub mod repeat;
 pub mod sets;
+pub mod stats;
 pub mod tags;
 pub mod words;
 

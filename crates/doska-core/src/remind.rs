@@ -15,6 +15,7 @@ use crate::clock::{add_days, days_between, Clock, Hm};
 use crate::edit::{leads, Change, Desk, Spot};
 use crate::habits::{Amount, View};
 use crate::records::*;
+use crate::stats::term_of;
 use crate::words::{self, clock as hours, plural};
 use crate::{text, Res};
 use jiff::civil::Date;
@@ -504,7 +505,27 @@ fn morning(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     Ok(Some(Notice { tag: "morning".into(), cover: title.clone(), title, text: said.join(". "), at, day: today, buttons, quiet: false }))
 }
 
-/// Вечером: сколько сделано и что осталось — и какие привычки ещё не отмечены.
+/// Неделя или месяц кончаются сегодня: «За неделю сделано 23 из 37» — и кнопка, которая откроет их итоги; кончается и то и
+/// другое — итоги месяца.
+fn ended(book: &Book) -> Res<(Vec<String>, Option<Button>)> {
+    let today = book.clock.today();
+    let (mut said, mut go) = (Vec::new(), None);
+    for (term, name, act) in [(Term::Week, "неделю", "stats_week"), (Term::Month, words::MONTH_NAMES[today.month() as usize - 1], "stats_month")] {
+        let (from, to) = term_of(term, today);
+        if to != today {
+            continue;
+        }
+        let (done, all) = book.done_in(from, to)?;
+        if all > 0 {
+            said.push(format!("За {name} сделано {done} из {all}"));
+            go = Some(button(act, "Итоги"));
+        }
+    }
+    Ok((said, go))
+}
+
+/// Вечером: сколько сделано и что осталось — и какие привычки ещё не отмечены; в воскресенье и в последний день месяца — ещё
+/// и счёт за неделю и за месяц.
 fn evening(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     let today = book.clock.today();
     let page = book.page(Some(today))?;
@@ -512,16 +533,17 @@ fn evening(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
     let left: Vec<&Line> = page.lines().filter(|l| l.kind == Kind::Task && l.moved.is_none() && waits(l)).collect();
     let habits = book.habits_of(today)?;
     let missing: Vec<&View> = habits.iter().filter(|h| h.waits(today)).collect();
-    if all == 0 && missing.is_empty() {
+    let (mut said, go) = ended(book)?;
+    if all == 0 && missing.is_empty() && said.is_empty() {
         return Ok(None);
     }
     let (n, m) = (left.len() as u32, missing.len() as u32);
     let title = match (all, n) {
+        (0, _) if m == 0 => said.remove(0),
         (0, _) => format!("Не отмечено {m} {}", plural(m, "привычка", "привычки", "привычек")),
         (_, 0) => format!("Сделано всё: {done} из {all}"),
         _ => format!("Осталось {n} {} из {all}", plural(n, "дело", "дела", "дел")),
     };
-    let mut said: Vec<String> = Vec::new();
     if hidden {
         said.extend((m > 0 && all > 0).then(|| format!("Не отмечено {m} {}", plural(m, "привычка", "привычки", "привычек"))));
     } else {
@@ -530,7 +552,7 @@ fn evening(book: &Book, hidden: bool, at: i64) -> Res<Option<Notice>> {
         said.extend((m > 0).then(|| if all > 0 { format!("Привычки: {}", names.join(", ")) } else { names.join("\n") }));
     }
     let text = said.join("\n");
-    let buttons = if n > 0 { vec![button("tomorrow_all", "Всё на завтра")] } else { Vec::new() };
+    let buttons = (n > 0).then(|| button("tomorrow_all", "Всё на завтра")).into_iter().chain(go).collect();
     Ok(Some(Notice { tag: "evening".into(), cover: title.clone(), title, text, at, day: today, buttons, quiet: false }))
 }
 

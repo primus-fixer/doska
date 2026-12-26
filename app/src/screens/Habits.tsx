@@ -6,6 +6,7 @@ import * as book from '../book';
 import { SHORT, WEEKDAYS, add, dayMonth, daysIn, make, parts, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
 import { EVERY, amountOf, amountText, goes, hasRun, isDone, partOf, runText, sumText, wanted } from '../habits';
+import { FilterStrip, useActing } from '../page/Filter';
 import { Box, Run } from '../page/Habits';
 import { Icon } from '../ui';
 import { Halo } from './Week';
@@ -25,12 +26,28 @@ export default function Habits({ y, m }: { y: number; m: number }) {
   const days = Array.from({ length: daysIn(y, m) }, (_, i) => add(first, i));
   const last = days[days.length - 1];
   const sums = book.useDays(first, last);
-  const list = book.useHabits(first, last);
+  const { ink } = useActing();
+  const all = book.useHabits(first, last);
   const now = book.useHabits(today, today);
-  if (!list || !now) return null;
+  if (!all || !now) return null;
+  const list = all.filter((h) => !ink || h.ink === ink);
   const off = (d: Day) => sums.get(d)?.off ?? weekday(d) > 4;
-  if (!list.length) return <Empty any={now.length > 0} past={last < today} />;
-  return wide ? <Table list={list} days={days} off={off} /> : <Strips list={list} days={days} off={off} />;
+  const Grid = wide ? Table : Strips;
+  return (
+    <>
+      <FilterStrip hidden={all.length - list.length} />
+      {list.length ? (
+        <Grid list={list} days={days} off={off} />
+      ) : all.length ? (
+        <div className="hwrap">
+          <p className="hempty">По этому фильтру привычек нет.</p>
+          <NewHabit />
+        </div>
+      ) : (
+        <Empty any={now.length > 0} past={last < today} />
+      )}
+    </>
+  );
 }
 
 type Props = { list: Habit[]; days: Day[]; off: (d: Day) => boolean };

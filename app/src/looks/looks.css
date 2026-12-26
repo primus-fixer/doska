@@ -60,6 +60,7 @@
 
 /* Главное — маркером. */
 
+.look-paper .st-lines .main > span,
 .look-paper .top .t:not([contenteditable]) {
   padding: 0 4px;
   margin: 0 -4px;
@@ -100,8 +101,8 @@
   padding: 12px 18px 0 14px;
 }
 
-/* В «Месяце» под листом нет ручек. */
-.look-paper .app.wide .main.flush:has(> .monthpage) {
+/* В «Месяце» и в «Итогах» под листом нет ручек. */
+.look-paper .app.wide .main.flush:has(> :is(.monthpage, .statpage)) {
   padding-bottom: 14px;
 }
 
@@ -129,11 +130,11 @@
   pointer-events: none;
 }
 
-.look-paper .app.wide .page:not(.spread, .weekpage)::after {
+.look-paper .app.wide .page:not(.spread, .weekpage, .statpage)::after {
   display: none;
 }
 
-.look-paper .app.wide .weekpage .datehead {
+.look-paper .app.wide :is(.weekpage, .statpage) .datehead {
   position: relative;
   z-index: 2;
   background: var(--bg);
@@ -225,7 +226,7 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips),
+[data-byhand] .page :is(.datehead, .strip, .sift, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .wsum, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips, .st-sum, .st-cols, .st-month, .st-year, .st-hint, .st-figs, .st-row, .st-part > .sec, .st-title, .st-line, .st-group),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
@@ -233,7 +234,7 @@
 }
 
 /* Наклонная цифра тоже выходит за край: без запаса маска её срезает. */
-[data-byhand] .hsum {
+[data-byhand] :is(.hsum, .st-row > .num, .st-figs dd) {
   padding-right: 4px;
 }
 
@@ -269,9 +270,13 @@
 }
 
 /* Нажатое и главное — заштриховано: сплошная заливка мелом мешала бы читать надпись. */
-[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on) {
+[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on:not(.filter-btn)) {
   background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 23%, transparent) 0 3px, color-mix(in srgb, var(--ink) 7%, transparent) 3px 8px);
   color: var(--ink);
+}
+
+[data-byhand] .page .icon-btn.on {
+  border-radius: 14px 10px 15px 9px / 10px 14px 9px 15px;
 }
 
 [data-byhand] .page .btn.primary {
@@ -327,6 +332,44 @@
   letter-spacing: 0;
 }
 
+/* «Итоги»: главное число крупнее — цифры у мела мельче печатных. */
+[data-byhand] .st-big {
+  font-size: calc(70px * var(--page-k));
+  line-height: calc(58px * var(--page-fl));
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+[data-byhand] .st-big small {
+  font-size: calc(34px * var(--page-k));
+}
+
+[data-byhand] .page .st-date,
+[data-byhand] .st-day .wn {
+  font-size: calc(20px * var(--page-k));
+}
+
+[data-byhand] .page .st-date.long {
+  font-size: calc(18px * var(--page-k));
+}
+
+[data-byhand] .page :is(.st-date, .st-day, .st-col) :is(small, .ww) {
+  font-size: calc(17px * var(--page-k));
+}
+
+[data-byhand] :is(.st-year, .st-month) {
+  margin-right: -6px;
+  padding-right: 6px;
+}
+
+[data-byhand] .st-foot {
+  border-bottom-width: 2px;
+}
+
+[data-byhand] .page .st-title .btn.small svg {
+  stroke-width: 2.4;
+}
+
 /* Рамка набора и поле поиска — от руки. */
 [data-byhand] .page :is(.set, .search-field) {
   border: 2px solid color-mix(in srgb, var(--ink) 46%, transparent);
@@ -359,6 +402,18 @@
   background: none;
   font-size: calc(22px * var(--page-k));
   line-height: calc(24px * var(--page-fl));
+}
+
+[data-byhand] .sift {
+  border: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent);
+  border-radius: 16px 12px 17px 11px / 12px 16px 11px 17px;
+  background: none;
+  color: var(--ink);
+}
+
+[data-byhand] .blk.shut {
+  border: 0;
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 24%, transparent) 0 2px, transparent 2px 8px);
 }
 
 [data-byhand] .wdate .wn {
@@ -467,6 +522,7 @@
 
 /* Главное — подчёркнуто цветным мелком. */
 
+.look-board .st-lines .main > span,
 .look-board .top .t:not([contenteditable]) {
   text-decoration: underline;
   text-decoration-color: var(--page-glow);
@@ -522,6 +578,7 @@
 }
 
 .look-board .app.wide .page.spread .leaf + .leaf,
+.look-board .app.wide .st-leaves > div + div,
 .look-board .wcol + .wcol {
   border-left: 2px solid var(--page-margin);
 }
@@ -564,6 +621,10 @@
 
 /* ---------- Минимализм ---------- */
 
+.look-plain .st-lines.rows {
+  --step: 28px;
+}
+
 .look-plain {
   --lh-css: 21px;
   --lh: calc(21px * var(--page-lz, 1));
@@ -577,6 +638,7 @@
   line-height: 24px;
 }
 
+.look-plain .st-lines .main > span,
 .look-plain .top .t {
   font-weight: 600;
 }
@@ -604,6 +666,7 @@
 }
 
 .look-plain .app.wide .page.spread .leaf + .leaf,
+.look-plain .app.wide .st-leaves > div + div,
 .look-plain .wcol + .wcol {
   border-left: 1px solid var(--line);
 }
@@ -618,6 +681,10 @@
 .look-plain .blk.work {
   background: var(--workBg);
   color: var(--work);
+}
+
+.look-plain .blk.shut {
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink3) 30%, transparent) 0 1.5px, transparent 1.5px 7px);
 }
 
 .look-plain :is(.ribbon, .mt.bar) {
@@ -672,6 +739,7 @@
 
 .look-plain .today > .wdate .wn,
 .look-plain .wtab .wn:has(.halo),
+.look-plain :is(.st-day, .st-cell) .num:has(.halo),
 .look-plain .hd.today .wn,
 .look-plain .mday.today > .num {
   padding: 0 7px;

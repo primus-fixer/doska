@@ -56,6 +56,8 @@ class NameArgs {
 class DayPlugin(private val activity: Activity) : Plugin(activity) {
     /** Страница, которую просили открыть, пока экран её не забрал. */
     private var opened: JSObject? = null
+    /** Нажатие, которое уже взяли: одно и то же приходит и в `onNewIntent`, и вместе с окном. */
+    private var taken: Intent? = null
     private var channel: Channel? = null
 
     /** Процесс без окна сделал отметку или записал дело. */
@@ -67,6 +69,9 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
         super.load(webView)
         ContextCompat.registerReceiver(activity.applicationContext, changed, IntentFilter(Day.CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         shortcuts()
+        // «Доску» запустило само нажатие: её окно уже показано, а этот код появился только сейчас — и `onNewIntent`, и `onResume`
+        // прошли без него.
+        asked(activity)
     }
 
     private fun tell(event: String) {
@@ -76,14 +81,17 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
     override fun onNewIntent(intent: Intent) = take(intent)
 
     /** Окно могли закрыть и открыть заново нажатием на виджет: тогда просьба — в нём самом, а не в `onNewIntent`. */
-    override fun onResume(activity: AppCompatActivity) {
+    override fun onResume(activity: AppCompatActivity) = asked(activity)
+
+    private fun asked(activity: Activity) {
         take(activity.intent)
         // Повернули телефон или вернулись из недавних — второй раз по тому же нажатию не открывать.
         if (activity.intent?.action == Go.OPEN) activity.intent = Intent(Intent.ACTION_MAIN)
     }
 
     private fun take(intent: Intent?) {
-        if (intent?.action != Go.OPEN || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent === taken || intent?.action != Go.OPEN || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        taken = intent
         opened = JSObject().apply {
             put("day", intent.getStringExtra("day") ?: "")
             put("what", intent.getStringExtra("what") ?: "")

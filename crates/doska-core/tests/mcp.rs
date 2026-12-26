@@ -9,8 +9,9 @@ use doska_core::find::Index;
 use doska_core::habits::{Amount, NewHabit};
 use doska_core::mcp::{self, Reply};
 use doska_core::photos::NewPhoto;
-use doska_core::records::{Goal, Ink, Kind, Often, State};
+use doska_core::records::{Goal, Ink, Kind, Often, State, Term};
 use doska_core::repeat::Rule;
+use doska_core::stats::Words;
 use doska_core::{journal, Store};
 use serde_json::{json, Value};
 
@@ -305,6 +306,52 @@ fn claude_sees_and_marks_habits() {
     assert_eq!(v["pages"][0]["lines"][0]["photos"], 1);
 }
 
+#[test]
+fn claude_sums_up() {
+    let tmp = Tmp::new();
+    let (mut st, c) = (tmp.store("aaaa"), Clock::at(NOON, 0));
+    let tags = |t: &str| vec![t.to_string()];
+    add(&mut st, &c, NewLine { ink: Ink::Work, tags: tags("Объект"), dur: Some(60), ..at(1, "2026-12-21", "10:00", "Монтаж") });
+    add(&mut st, &c, NewLine { top: true, tags: tags("дом"), ..line(2, "2026-12-22", "Лампа") });
+    add(&mut st, &c, NewLine { ink: Ink::Work, ..line(3, "2026-12-23", "Отчёт") });
+    add(&mut st, &c, line(4, "2026-12-26", "Каток"));
+    add(&mut st, &c, line(5, "2026-12-14", "Прошлая неделя"));
+    add(&mut st, &c, NewLine { kind: Kind::Event, until: Some(d("2026-12-23")), ink: Ink::Work, ..line(6, "2026-12-22", "Выставка") });
+    send(&mut st, &c, 3, Some("2026-12-29"));
+    for n in [1, 2, 5] {
+        Desk::new(&mut st, &c).mark(&id(n), Some(State::Done)).unwrap();
+    }
+    Desk::new(&mut st, &c).say(&Words { term: Term::Week, from: d("2026-12-21"), text: "Смонтировали за день".into() }).unwrap();
+
+    // Без дат — эта неделя.
+    let r = see(&st, &c, "summary", json!({}));
+    assert_eq!((said(&r).as_str(), r.change.is_none()), ("посмотрел итоги за 21–27 декабря", true));
+    let v = &r.value;
+    assert_eq!((&v["today"], &v["from"], &v["to"]), (&json!("2026-12-24"), &json!("2026-12-21"), &json!("2026-12-27")));
+    assert_eq!((&v["done"], &v["of"], &v["still_ahead"], &v["moved_away"], &v["busy_minutes"]), (&json!(2), &json!(3), &json!(1), &json!(1), &json!(60)));
+    assert_eq!((v.get("not_done"), v.get("dropped")), (None, None), "чего нет — того и не называем");
+    assert_eq!((&v["own"], &v["work"], &v["main"]), (&json!({"done": 1, "of": 2}), &json!({"done": 1, "of": 1}), &json!({"done": 1, "of": 1})));
+    assert_eq!(v["before"], json!({"from": "2026-12-14", "to": "2026-12-17", "done": 1, "of": 1}));
+    assert_eq!(v["by_day"], json!([{"day": "2026-12-21", "done": 1, "of": 1}, {"day": "2026-12-22", "done": 1, "of": 1}, {"day": "2026-12-26", "done": 0, "of": 1}]));
+    assert_eq!(v["tags"], json!([{"tag": "дом", "done": 1, "of": 1}, {"tag": "Объект", "done": 1, "of": 1}]));
+    assert_eq!(v["events"], json!([{"id": id(6), "text": "Выставка", "from": "2026-12-22", "until": "2026-12-23", "whose": "work"}]));
+    assert_eq!(v["done_lines"], json!([{"id": id(1), "day": "2026-12-21", "text": "Монтаж", "whose": "work"}, {"id": id(2), "day": "2026-12-22", "text": "Лампа", "whose": "own", "main": true}]));
+    assert_eq!(v["left_lines"], json!([{"id": id(3), "day": "2026-12-23", "text": "Отчёт", "whose": "work", "moved_times": 1, "now_on": "2026-12-29"}]));
+    assert_eq!(v["words"], json!([{"for": "week", "from": "2026-12-21", "text": "Смонтировали за день"}]));
+
+    // Только рабочее, только метка; за год — по месяцам; сравнивать не с чем — не сравниваем.
+    let v = see(&st, &c, "summary", json!({"from": "2026-12-01", "to": "2026-12-31", "whose": "work"})).value;
+    assert_eq!((&v["done"], &v["of"], v.get("own"), v.get("before")), (&json!(1), &json!(2), None, None));
+    let v = see(&st, &c, "summary", json!({"from": "2026-12-21", "tag": "#объект"})).value;
+    assert_eq!((&v["done"], &v["of"], &v["to"]), (&json!(1), &json!(1), &json!("2026-12-24")), "с понедельника по сегодня");
+    let v = see(&st, &c, "summary", json!({"from": "2026-01-01", "to": "2026-12-31"})).value;
+    assert_eq!((&v["by_month"], v.get("by_day"), v.get("left_lines")), (&json!([{"month": "2026-12", "done": 3, "of": 5}]), None, None));
+    assert!(mcp::read(&Book::new(&st, &c), &mut Index::default(), "summary", &json!({"from": "2025-01-01", "to": "2026-12-31"})).unwrap_err().contains("не больше 366"));
+    // Слова из итогов находятся поиском.
+    let v = see(&st, &c, "search", json!({"query": "смонтировать"})).value;
+    assert_eq!((&v["found"], &v["words"][0]["from"]), (&json!(1), &json!("2026-12-21")));
+}
+
 /// Весь путь: приложение Claude → посредник (stdio) → запущенная «Доска» на 127.0.0.1 → инструмент.
 #[test]
 fn claude_talks_to_doska_through_the_relay() {
@@ -335,7 +382,7 @@ fn claude_talks_to_doska_through_the_relay() {
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "doska");
     let list = lines[1]["result"]["tools"].as_array().unwrap();
     let writes: Vec<&str> = list.iter().filter(|t| t["annotations"]["readOnlyHint"] == false).map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!((list.len(), writes), (9, vec!["add_line", "add_subs", "move_lines", "mark_line", "mark_habit"]));
+    assert_eq!((list.len(), writes), (10, vec!["add_line", "add_subs", "move_lines", "mark_line", "mark_habit"]));
     assert!(list.iter().all(|t| t["annotations"]["destructiveHint"] == false), "удалять нечем");
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("Забрать посылку"));
     let _ = std::fs::remove_dir_all(dir);

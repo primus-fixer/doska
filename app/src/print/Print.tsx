@@ -7,6 +7,7 @@ import { api, inApp, message } from '../api';
 import { linesOf, useHabits, usePages } from '../book';
 import { SHORT, add, dayMonth, monday, near, range, weekday } from '../dates';
 import { useDeskContext, type Printed } from '../desk';
+import { filterText, forHabits, isOn } from '../filter';
 import { goes } from '../habits';
 import { LOOKS, loadPrefs } from '../looks';
 import { Sheet } from '../sheets/Sheet';
@@ -43,8 +44,14 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
   const [p, setP] = useState<Prefs>(() => ({ ...first(desk.layout === 'parts'), ...chosen() }));
   const week = monday(day);
   const days = what === 'week' ? Array.from({ length: 7 }, (_, i) => add(week, i)) : [day];
-  const pages = usePages(days);
-  const habits = useHabits(week, add(week, 6))?.filter((h) => days.some((d) => goes(h, d))) ?? [];
+  // Включён фильтр — на листе то же, что на экране; можно напечатать и всё.
+  const filtered = isOn(desk.filter);
+  const [sifted, setSifted] = useState(true);
+  const under = filtered && sifted;
+  const full = usePages(days);
+  const pages = under ? full.map(desk.show) : full;
+  const all = useHabits(week, add(week, 6))?.filter((h) => days.some((d) => goes(h, d))) ?? [];
+  const habits = !under ? all : forHabits(desk.filter) ? all.filter((h) => !desk.filter.ink || h.ink === desk.filter.ink) : [];
   const put = (x: Partial<Prefs>) => {
     store('doska.print', JSON.stringify({ ...chosen(), ...x }));
     setP({ ...p, ...x });
@@ -59,7 +66,9 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
   const wide = what === 'week';
   const ready = pages.every(Boolean);
   const lines = pages.flatMap(linesOf);
-  const paper = what === 'week' ? <WeekPaper key={fonts} week={week} pages={pages} habits={habits} size={p.size} show={p} /> : <DayPaper key={fonts} day={day} page={pages[0]} habits={habits} size={p.size} show={p} hours={desk.now?.hours} start={desk.now?.start ?? 0} />;
+  const note = under ? filterText(desk.filter).toLowerCase() : undefined;
+  const sheet = { habits, size: p.size, show: p, note };
+  const paper = what === 'week' ? <WeekPaper key={fonts} week={week} pages={pages} {...sheet} /> : <DayPaper key={fonts} day={day} page={pages[0]} hours={desk.now?.hours} start={desk.now?.start ?? 0} {...sheet} />;
   const title = wide ? range(week, add(week, 6), !desk.wide) : `${SHORT[weekday(day)]}, ${dayMonth(day, desk.today)}`;
   const step = (n: number) => setDay(add(day, wide ? 7 * n : n));
   const [busy, setBusy] = useState(false);
@@ -142,6 +151,16 @@ export function PrintSheet({ what: asked }: { what: Printed }) {
             onChange={(v) => put({ mono: v === 'mono' })}
           />
         </div>
+        {filtered && (
+          <div className="field">
+            <span>Фильтр</span>
+            <div className="chips">
+              <button type="button" className={`chip${sifted ? ' sel' : ''}`} aria-pressed={sifted} onClick={() => setSifted(!sifted)}>
+                {filterText(desk.filter)}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="field">
           <span>Показать</span>
           <div className="chips">

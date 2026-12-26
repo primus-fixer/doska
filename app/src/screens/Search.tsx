@@ -4,6 +4,9 @@ import { api, type Found, type Hit, type Spots } from '../api';
 import { useTags, useVersion } from '../book';
 import { clock, dayMonth, near, plural, range, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { NO_FILTER, isOn } from '../filter';
+import { FilterButton, FilterStrip } from '../page/Filter';
+import { termOf, termTitle } from '../stats';
 import { Icon } from '../ui';
 
 /** Сколько ждать после последней буквы: искать на каждую — лишнее. */
@@ -33,7 +36,7 @@ const ALSO = { note: 'заметка', sub: 'подпункт', tag: 'метка
 
 export default function SearchScreen() {
   const desk = useDeskContext();
-  const { query, setQuery, wide, today } = desk;
+  const { query, setQuery, wide, today, filter } = desk;
   const tags = useTags();
   const version = useVersion();
   const [found, setFound] = useState<(Found & { q: string }) | null>(null);
@@ -44,17 +47,17 @@ export default function SearchScreen() {
   useEffect(() => {
     field.current?.focus({ preventScroll: true });
     field.current?.select();
-    if (!query) void api.find('').catch(() => undefined);
+    if (!query) void api.find('', NO_FILTER).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const mine = ++turn.current;
     const q = query.trim();
-    if (!q) return setFound(null);
+    if (!q && !isOn(filter)) return setFound(null);
     const t = window.setTimeout(
       () =>
-        api.find(q).then(
+        api.find(q, filter).then(
           (f) => mine === turn.current && setFound({ ...f, q }),
           (e) => mine === turn.current && desk.say(String(e)),
         ),
@@ -62,7 +65,7 @@ export default function SearchScreen() {
     );
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, version]);
+  }, [query, version, filter]);
 
   /** Стрелки ходят по найденному, Enter в поле открывает первое. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
@@ -83,8 +86,9 @@ export default function SearchScreen() {
   };
 
   const q = query.trim();
+  const on = isOn(filter);
   const groups: [string, Hit[]][] = found ? [['Впереди', found.ahead], ['Раньше', found.past], ['Без даты', found.loose]] : [];
-  const shown = groups.reduce((n, [, list]) => n + list.length, 0);
+  const shown = groups.reduce((n, [, list]) => n + list.length, found?.said.length ?? 0);
   const count = found?.all ? `Нашлось ${found.all}` : '';
   const enough = [...q.replace(/^#/, '')].length > 1;
   return (
@@ -96,6 +100,7 @@ export default function SearchScreen() {
             <p className="sum" role="status">
               {count}
             </p>
+            <FilterButton />
             {!wide && (
               <button
                 type="button"
@@ -111,6 +116,7 @@ export default function SearchScreen() {
             )}
           </div>
         </header>
+        <FilterStrip />
         <div className="leaf-scroll searchbox" onKeyDown={keys}>
           <div className="search-field">
             <Icon name="search" />
@@ -140,9 +146,9 @@ export default function SearchScreen() {
               </button>
             )}
           </div>
-          {!q && (
+          {!q && !on && (
             <>
-              <p className="small muted">Ищет в делах, заметках, подпунктах и метках — слово в любой форме и даже не в той раскладке.</p>
+              <p className="small muted">Ищет в делах, заметках, подпунктах, метках и итогах — слово в любой форме и даже не в той раскладке.</p>
               {tags.length > 0 && (
                 <div className="chips" role="group" aria-label="Метки">
                   {tags.slice(0, TAGS).map((t) => (
@@ -154,16 +160,16 @@ export default function SearchScreen() {
               )}
             </>
           )}
-          {q && found && (
+          {(q || on) && found && (
             <div className="results">
               {found.other && (
                 <p className="small muted">
                   По «{found.q}» ничего нет — вот что есть по «{found.other}».
                 </p>
               )}
-              {!shown && enough && (
+              {!shown && (enough || on) && (
                 <p className="muted" role="status">
-                  Ничего не нашлось.
+                  {on ? 'С таким фильтром ничего не нашлось.' : 'Ничего не нашлось.'}
                 </p>
               )}
               {groups.map(
@@ -193,9 +199,22 @@ export default function SearchScreen() {
                     </section>
                   ),
               )}
+              {found.said.length > 0 && (
+                <section className="found">
+                  <h2 className="small muted">Итоги своими словами</h2>
+                  {found.said.map((s) => (
+                    <button key={`${s.term}${s.from}`} type="button" className="fline said" onClick={() => desk.openStats(s.term, s.from)}>
+                      <span className="fbody">
+                        <span className="t">{marked(s.text, s.spots)}</span>
+                      </span>
+                      <span className="when">{termTitle(s.term, termOf(s.term, s.from), true)}</span>
+                    </button>
+                  ))}
+                </section>
+              )}
               {found.all > shown && shown > 0 && (
                 <p className="small muted">
-                  Показано {shown} из {found.all} {plural(found.all, 'строки', 'строк', 'строк')}. Добавьте ещё одно слово — найдётся точнее.
+                  Показано {shown} из {found.all} {plural(found.all, 'строки', 'строк', 'строк')}. {q ? 'Добавьте ещё одно слово' : 'Напишите слово'} — найдётся точнее.
                 </p>
               )}
             </div>

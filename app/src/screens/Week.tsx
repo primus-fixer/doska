@@ -6,10 +6,11 @@ import type { Line, Page } from '../api';
 import { linesOf, usePages } from '../book';
 import { SHORT, WEEKDAYS, add, dayMonth, monday, parts, plural, range, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { FilterButton, FilterStrip } from '../page/Filter';
 import { dayWords } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon } from '../ui';
-import { PrintButton, doneOf } from './Day';
+import { PrintButton, StatsButton, doneOf } from './Day';
 
 /** Высота строки на развороте: здесь работают мышью. */
 const STEP = 28;
@@ -55,19 +56,19 @@ export function ribbonsOf(pages: (Page | undefined)[]): Long[] {
 }
 export const covers = (r: Long, day: Day) => r.from <= day && day <= r.to;
 
+/** Сколько дел недели сделано и сколько их всего. */
+const doneIn = (week: Day, pages: (Page | undefined)[]) => pages.map((p, i) => doneOf(add(week, i), p)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+
 function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
   const desk = useDeskContext();
   const { week, wide, today } = desk;
-  const all = pages.map((p, i) => doneOf(add(week, i), p)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+  const all = doneIn(week, pages);
   return (
     <header className="datehead plainhead">
       <h1 className="date range num">{range(week, add(week, 6), !wide)}</h1>
       <div className="datebtns">
-        {wide && all[1] > 0 && (
-          <p className="sum">
-            Сделано {all[0]} из {all[1]}
-          </p>
-        )}
+        {/* На телефоне здесь фильтр, а итоги — строкой в конце недели и в «Ещё». */}
+        {wide ? <StatsButton term="week" day={week} text={all[1] > 0 ? `Сделано ${all[0]} из ${all[1]}` : undefined} /> : <FilterButton />}
         {week !== monday(today) && (
           <button type="button" className="btn small" onClick={() => desk.setWeek(monday(today))}>
             {wide ? 'Эта неделя' : 'Сейчас'}
@@ -86,7 +87,9 @@ function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
   );
 }
 
-function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] }) {
+type Props = { days: Day[]; pages: (Page | undefined)[]; hidden: number };
+
+function WeekSpread({ days, pages, hidden }: Props) {
   const desk = useDeskContext();
   const { today } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -173,6 +176,7 @@ function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] 
   return (
     <div className="page weekpage">
       <WeekHead pages={pages} />
+      <FilterStrip hidden={hidden} />
       <div className="weekgrid" ref={box}>
         {leaf([0, 1, 2])}
         {leaf([3, 4, 5, 6])}
@@ -181,7 +185,7 @@ function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] 
   );
 }
 
-function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] }) {
+function WeekList({ days, pages, hidden }: Props) {
   const desk = useDeskContext();
   const { today, week, here } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -201,9 +205,11 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
   }, [week, ready]);
   const ribbons = ribbonsOf(pages);
   const over = desk.drag?.over;
+  const sum = doneIn(week, pages);
   return (
     <div className="page weekpage">
       <WeekHead pages={pages} />
+      <FilterStrip hidden={hidden} />
       <div className="wstrip" data-pager role="group" aria-label="Дни недели">
         {days.map((d, i) => {
           const list = linesOf(pages[i]).filter((l) => !l.moved && l.kind !== 'note' && !l.until);
@@ -269,6 +275,17 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
             </section>
           );
         })}
+        {/* Неделя кончилась — её итоги. */}
+        {sum[1] > 0 && week <= today && (
+          <button type="button" className="wsum" onClick={() => desk.openStats('week', week)}>
+            <Icon name="stats" size={20} stroke={2} />
+            <span className="ww">Итоги недели</span>
+            <span className="wc num">
+              {sum[0]} из {sum[1]}
+            </span>
+            <Icon name="right" size={18} stroke={2} />
+          </button>
+        )}
         <section className="wsec" data-day="someday">
           <div className="wdh">
             <span className="wn" />
@@ -282,9 +299,10 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
 }
 
 export default function WeekScreen() {
-  const { week, wide } = useDeskContext();
+  const { week, wide, show, hidden } = useDeskContext();
   const days = week ? Array.from({ length: 7 }, (_, i) => add(week, i)) : [];
-  const pages = usePages(days);
+  const full = usePages(days);
   if (!week) return null;
-  return wide ? <WeekSpread days={days} pages={pages} /> : <WeekList days={days} pages={pages} />;
+  const props = { days, pages: full.map(show), hidden: hidden(full) };
+  return wide ? <WeekSpread {...props} /> : <WeekList {...props} />;
 }
