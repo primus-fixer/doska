@@ -21,6 +21,7 @@
 //! | [`HABIT_PLACE`] | привычка | место в списке, с какого дня идёт и по какой |
 //! | [`HABIT_DAY`] | привычка + `@` + день + `/` + устройство | сколько сделано с этого устройства |
 //! | [`PHOTO`] | строка + `/` + свой номер | фото: номера двух вложений, размеры и место; у повтора — только у этого дня |
+//! | [`SAID`] | срок + `/` + его первый день | итоги своими словами: `week/2026-12-21`, `month/2026-12-01`, `year/2026-01-01` |
 //! | [`SETTING`] | название | общая настройка |
 //!
 //! **Повтор** — одна серия, а не много дел. У строки каждого дня свой постоянный номер — `серия@день`: отмеченная на двух
@@ -53,6 +54,7 @@ pub const HABIT: &str = "habit";
 pub const HABIT_PLACE: &str = "habit_place";
 pub const HABIT_DAY: &str = "habit_day";
 pub const PHOTO: &str = "photo";
+pub const SAID: &str = "words";
 pub const SETTING: &str = "setting";
 
 /// Поля записи из более новой версии.
@@ -313,6 +315,25 @@ pub struct Photo {
     pub rest: Rest,
 }
 
+/// Срок, за который подводят итоги; `Days` — любые дни, своих слов у них нет.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Term {
+    #[default]
+    Week,
+    Month,
+    Year,
+    Days,
+}
+
+/// Итоги своими словами ([`crate::stats`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Said {
+    pub text: String,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
 impl Repeat {
     /// Повтор с временем и местом обычной строки.
     pub fn of(rule: Rule, p: &Place) -> Repeat {
@@ -358,6 +379,28 @@ pub fn sub_id(of: &str, n: &str) -> String {
 
 pub fn split_sub(id: &str) -> Option<(&str, &str)> {
     id.rsplit_once('/')
+}
+
+/// Номер записи об итогах срока, который начинается с этого дня.
+pub fn said_id(term: Term, from: Date) -> String {
+    let term = match term {
+        Term::Week => "week",
+        Term::Month => "month",
+        Term::Year => "year",
+        Term::Days => "days",
+    };
+    format!("{term}/{from}")
+}
+
+pub fn split_said(id: &str) -> Option<(Term, Date)> {
+    let (term, from) = id.split_once('/')?;
+    let term = match term {
+        "week" => Term::Week,
+        "month" => Term::Month,
+        "year" => Term::Year,
+        _ => return None,
+    };
+    Some((term, from.parse().ok()?))
 }
 
 /// Сколько дел на день можно сделать главными.
@@ -413,6 +456,10 @@ mod tests {
         assert_eq!(serde_json::to_value(HabitDay { n: -1, ..HabitDay::default() }).unwrap(), json!({"n": -1}));
         let photo = json!({"photo": "aa", "small": "bb", "w": 1600, "h": 1200, "size": 300000, "order": "a0"});
         assert_eq!(serde_json::to_value(serde_json::from_value::<Photo>(photo.clone()).unwrap()).unwrap(), photo);
+        let said = json!({"text": "Смету доделал, акты ушли."});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<Said>(said.clone()).unwrap()).unwrap(), said);
+        assert_eq!([Term::Week, Term::Month, Term::Year].map(|t| said_id(t, day)), ["week/2026-12-24", "month/2026-12-24", "year/2026-12-24"]);
+        assert_eq!((split_said("month/2026-12-01"), split_said("days/2026-12-01"), split_said("week/когда-то")), (Some((Term::Month, "2026-12-01".parse().unwrap())), None, None));
         for of in ["7f3a".into(), day_id("7f3a", day), since_id("7f3a", day)] {
             assert_eq!(split_sub(&sub_id(&of, "b1")), Some((of.as_str(), "b1")));
         }
