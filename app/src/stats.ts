@@ -93,8 +93,8 @@ export function best(s: Stats, only: Only): { day: Day; n: number } | null {
 
 /** «26 ч 30 мин», а больше десяти часов — «112 ч». */
 export const hoursText = (min: number) => (min < 600 ? span(min) : `${Math.round(min / 60)}\u00a0ч`);
-export const tasks = (n: number) => `${n} ${plural(n, 'дело', 'дела', 'дел')}`;
-export const daysText = (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+export const tasks = (n: number) => `${n}\u00a0${plural(n, 'дело', 'дела', 'дел')}`;
+export const daysText = (n: number) => `${n}\u00a0${plural(n, 'день', 'дня', 'дней')}`;
 
 /** Одно число с десятыми: «4,3», а «4,0» — просто «4». */
 export const tenth = (x: number) => String(Math.round(x * 10) / 10).replace('.', ',');

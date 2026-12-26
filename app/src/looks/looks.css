@@ -60,6 +60,7 @@
 
 /* Главное — маркером. */
 
+.look-paper .st-lines .main > span,
 .look-paper .top .t:not([contenteditable]) {
   padding: 0 4px;
   margin: 0 -4px;
@@ -348,6 +349,11 @@
   font-size: calc(17px * var(--page-k));
 }
 
+[data-byhand] :is(.st-year, .st-month) {
+  margin-right: -6px;
+  padding-right: 6px;
+}
+
 [data-byhand] .st-foot {
   border-bottom-width: 2px;
 }
@@ -496,6 +502,7 @@
 
 /* Главное — подчёркнуто цветным мелком. */
 
+.look-board .st-lines .main > span,
 .look-board .top .t:not([contenteditable]) {
   text-decoration: underline;
   text-decoration-color: var(--page-glow);
@@ -611,6 +618,7 @@
   line-height: 24px;
 }
 
+.look-plain .st-lines .main > span,
 .look-plain .top .t {
   font-weight: 600;
 }

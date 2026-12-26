@@ -2622,6 +2622,7 @@
 
 .st-chip.sel {
   background: color-mix(in srgb, var(--ink-of) 13%, var(--bg));
+  color: var(--ink);
 }
 
 .st-rest {
@@ -2719,16 +2720,17 @@
 }
 
 .st-n {
-  min-height: calc(18px * var(--page-fl));
   color: var(--ink2);
   font-size: calc(13px * var(--lk));
   line-height: calc(18px * var(--page-fl));
 }
 
-/* Столбики стоят на одной черте. */
+/* Столбики стоят на одной черте, число — прямо над столбиком. */
 .st-foot {
-  display: grid;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   align-self: stretch;
   padding-bottom: 1px;
   border-bottom: 1.5px solid color-mix(in srgb, var(--ink3) 70%, transparent);
@@ -2781,6 +2783,10 @@
 .st-month {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.page .st-month .mw {
+  font-size: calc(13px * var(--lkt));
 }
 
 /* Средние стоят под теми же днями недели, что и в календаре. */
@@ -2925,7 +2931,8 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: calc(13px * var(--lk));
+  gap: 4px;
+  font-size: calc(13px * var(--lkt));
   line-height: calc(18px * var(--page-fl));
 }
 
@@ -4161,6 +4168,11 @@
   border-top: 1px solid var(--line);
 }
 
+.left-text .small {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
 .left-top {
   display: flex;
   align-items: center;
@@ -4179,7 +4191,15 @@
 
 .left-act {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Три кнопки в ряд помещаются и на узком телефоне. */
+@media (max-width: 379px) {
+  .left-act .btn.small {
+    padding-inline: 8px;
+  }
 }
 
 .left-act .btn {
@@ -4432,6 +4452,16 @@
     flex: none;
     overflow: visible;
   }
+
+  /* «Итоги» — тоже, вместе с верхней строкой: иначе над клавиатурой видно две строки. */
+  .app.phone .statpage {
+    display: block;
+    overflow: hidden auto;
+  }
+
+  .app.phone .st-leaves > .leaf-scroll {
+    overflow: visible;
+  }
 }
 
 /* На боку дата, «Сделано» и переключатель — в одну строку, а в нижней панели — одни значки. */
@@ -4447,6 +4477,14 @@
 
   .app.phone .datehead > .datebtns {
     order: 1;
+  }
+
+  .app.phone .datehead.months {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .app.phone .datehead.months > :is(.seg, .btn) {
+    grid-column: auto;
   }
 
   .app.phone .bottomnav button {

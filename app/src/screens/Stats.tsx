@@ -14,7 +14,7 @@ import { Halo } from './Week';
 
 type Props = { s: Stats; only: Only };
 
-/** Высота столбика недели: в нём до десятка клеток. */
+/** Самый высокий столбик недели: до семи дел клетка в полный размер, дальше — ниже. */
 const TALL = 150;
 /** Сколько меток показать. */
 const TAGS = 6;
@@ -118,16 +118,21 @@ function Sum({ s, only, setOnly }: Props & { setOnly: (o: Only) => void }) {
 function WeekChart({ s, only }: Props) {
   const desk = useDeskContext();
   const list = s.days.map((d) => ({ ...d, of: partsOf(d.own, d.work, only), all: total(tally([d], only)), done: tally([d], only).done }));
-  const most = Math.max(7, ...list.map((d) => d.all));
+  const most = Math.max(5, ...list.map((d) => d.all));
+  const tall = Math.min(TALL, most * 20);
   return (
     <Columns label="Дела по дням недели">
       {list.map((d, i) => {
         const words = `${WEEKDAYS[i]}, ${dayMonth(d.day)}: ${d.all ? `сделано ${d.done} из ${d.all}` : 'дел нет'}`;
         return (
           <button key={d.day} type="button" className={`st-col${d.off ? ' off' : ''}`} aria-label={`${words}. Открыть страницу`} title={words} onClick={() => desk.openDay(d.day)}>
-            <span className="st-n num">{d.all ? `${d.done}/${d.all}` : ''}</span>
-            <span className="st-foot">
-              <Stack of={d.of} most={most} width={28} height={TALL} seed={d.day} />
+            <span className="st-foot" style={{ minHeight: tall + 20 }}>
+              {d.all > 0 && (
+                <span className="st-n num">
+                  {d.done}/{d.all}
+                </span>
+              )}
+              <Stack of={d.of} most={most} width={28} tall={tall} seed={d.day} />
             </span>
             <span className="st-day">
               <span className="ww">{SHORT[i]}</span>
@@ -227,9 +232,9 @@ function Weekdays({ s, only }: Props) {
       <Columns label="В среднем сделано по дням недели">
         {list.map((x, i) => (
           <div key={SHORT[i]} className={`st-col${i > 4 ? ' off' : ''}`}>
-            <span className="st-n num">{tenth(x!)}</span>
-            <span className="st-foot">
-              <Pole part={x! / most} height={64} seed={`avg/${i}`} />
+            <span className="st-foot" style={{ minHeight: 84 }}>
+              <span className="st-n num">{tenth(x!)}</span>
+              <Pole part={x! / most} tall={64} seed={`avg/${i}`} />
             </span>
             <span className="ww">{SHORT[i]}</span>
           </div>
@@ -248,10 +253,10 @@ function Figures({ s, only }: Props) {
     const days = usual(s, today, only);
     const top = best(s, only);
     if (days) rows.push(['Обычно за день', days]);
-    if (top && top.n > 1) rows.push(['Больше всего за день', `${top.n}, ${dayMonth(top.day)}`]);
+    if (top && top.n > 1) rows.push(['Больше всего за день', `${tasks(top.n)}, ${dayMonth(top.day)}`]);
   }
   const busy = only ? s.busy[only] : s.busy.all;
-  if (busy) rows.push(['Занято по часам', only || !s.busy.work || !s.busy.own ? hoursText(busy) : `${hoursText(busy)}, рабочее — ${hoursText(s.busy.work)}`]);
+  if (busy) rows.push(['Занято по часам', only || !s.busy.work || !s.busy.own ? hoursText(busy) : `${hoursText(busy)}, рабочее\u00a0—\u00a0${hoursText(s.busy.work)}`]);
   const moved = sumOf(s.moved, only);
   if (moved) rows.push(['Перенесено на другой день', tasks(moved)]);
   if (!rows.length) return null;
@@ -420,7 +425,7 @@ function RestPart({ s, only }: Props) {
       {list.map((l, i) => (
         <button key={l.id} type="button" className={`st-line st-open ${l.ink}`} onClick={() => desk.reveal({ id: l.id, day: l.on })}>
           <span className="st-date num">{l.day !== list[i - 1]?.day && <DateText day={l.day} />}</span>
-          <span className="hand">
+          <span className={`hand${l.main ? ' main' : ''}`}>
             <span>{l.text}</span>
             {l.more && <small>{l.more}</small>}
           </span>
@@ -480,7 +485,8 @@ export default function StatsScreen() {
   const box = useRef<HTMLDivElement>(null);
   // Другой период — с начала листа.
   useEffect(() => {
-    box.current?.querySelectorAll('.leaf-scroll').forEach((el) => (el.scrollTop = 0));
+    const page = box.current?.closest('.statpage');
+    [page, ...(page?.querySelectorAll('.leaf-scroll') ?? [])].forEach((el) => el && (el.scrollTop = 0));
   }, [from, to]);
   const page = (body: ReactNode) => (
     <div className="page statpage">

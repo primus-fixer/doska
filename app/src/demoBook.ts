@@ -169,7 +169,8 @@ function hits(r: Rule, start: Day, d: Day, id: string): boolean {
 const ruleAt = (s: Series, d: Day) => [...s.rules].reverse().find(([from]) => from <= d) ?? s.rules[0];
 const first = (r: Rule, from: Day, id: string) => Array.from({ length: 800 }, (_, i) => add(from, i)).find((d) => hits(r, from, d, id));
 /** Ставит на день `d` строки серий, которых там ещё нет. */
-function grow(d: Day) {
+function grow(d: Day | null) {
+  if (!d) return;
   for (const s of S.series) {
     const [from, rule] = ruleAt(s, d);
     const id = `${s.id}@${d}`;
@@ -238,12 +239,23 @@ const byOrder = (a: Item, b: Item) => a.order - b.order || (a.id < b.id ? -1 : 1
 const slots = (d: Day | null) => live().filter((i) => i.day === d && i.top > 0 && i.kind === 'task');
 const free = (d: Day) => [1, 2, 3].find((k) => !slots(d).some((i) => i.top === k)) ?? 0;
 
-function page(d: Day | null): Page {
-  if (d) grow(d);
+/** Строки по дням: чтобы собрать год, не перебирают все строки на каждый день. */
+function byDay(): (d: Day | null) => Item[] {
+  const days = new Map<Day | null, Item[]>();
+  const long: Item[] = [];
+  for (const i of live()) {
+    const list = i.until ? long : (days.get(i.day) ?? []);
+    list.push(i);
+    if (!i.until) days.set(i.day, list);
+  }
+  return (d) => [...long.filter((i) => covers(i, d)), ...(days.get(d) ?? [])];
+}
+
+function page(d: Day | null, on = (grow(d), byDay())): Page {
   const traces = S.traces
     .filter((t) => t.day === d)
-    .flatMap((t) => live().filter((i) => i.id === t.line && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], photos: [], order: t.order })));
-  const all = [...live().filter((i) => covers(i, d)), ...traces].sort(byOrder);
+    .flatMap((t) => S.items.filter((i) => i.id === t.line && !i.gone && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], photos: [], order: t.order })));
+  const all = [...on(d), ...traces].sort(byOrder);
   const spans = all.filter((i) => i.until);
   const top = all.filter((i) => i.top && !i.until).sort((a, b) => a.top - b.top);
   const rest = all.filter((i) => !i.until && !i.top);
@@ -336,7 +348,11 @@ const leftovers = (): Line[] =>
 
 export const demoBook = {
   now: async () => now(),
-  pages: async (days: (Day | null)[]) => days.map(page),
+  pages: async (days: (Day | null)[]) => {
+    days.forEach(grow);
+    const on = byDay();
+    return days.map((d) => page(d, on));
+  },
   days: async (from: Day, to: Day): Promise<DaySum[]> =>
     Array.from({ length: diff(from, to) + 1 }, (_, i) => add(from, i)).map((d) => (grow(d), {
       day: d,

@@ -61,9 +61,10 @@ function Cells({ part, list, seed }: { part: Part; list: Box[]; seed: string }) 
 
 /** Столбик дня: снизу сделанное, над ним вычеркнутое и несделанное — пустые клетки, впереди — пунктиром. Дел так много,
  * что клетки слились бы, — каждая часть одним куском. */
-export function Stack({ of, most, width, height, seed }: { of: Record<Part, number>; most: number; width: number; height: number; seed: string }) {
+export function Stack({ of, most, width, tall, seed }: { of: Record<Part, number>; most: number; width: number; tall: number; seed: string }) {
   const style = look();
-  const step = Math.min(20, height / Math.max(1, most));
+  const step = Math.min(20, tall / Math.max(1, most));
+  const height = step * PARTS.reduce((n, p) => n + of[p], 0);
   const groups = useMemo(() => {
     let y = height;
     return PARTS.flatMap((part) => {
@@ -77,7 +78,8 @@ export function Stack({ of, most, width, height, seed }: { of: Record<Part, numb
       return [{ part, list }];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...PARTS.map((p) => of[p]), step, width, height, style]);
+  }, [...PARTS.map((p) => of[p]), step, width, style]);
+  if (!height) return null;
   return (
     <svg className="st-stack" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {groups.map((g) => (
@@ -128,14 +130,15 @@ export function Shades({ cells, cols, size, gap, seed }: { cells: (number | null
 export const Shade = ({ level, seed }: { level: number; seed: string }) => <Shades cells={[level]} cols={1} size={24} gap={3} seed={seed} />;
 
 /** Сплошной столбик — для средних: дел там не целое число. */
-export function Pole({ part, height, seed }: { part: number; height: number; seed: string }) {
+export function Pole({ part, tall, seed }: { part: number; tall: number; seed: string }) {
   const hand = byHand();
-  const h = Math.max(2, part * height - 1.5);
-  const box = { x: 1.5, y: height - h, w: 23, h: h - 1.5 };
+  if (!part) return null;
+  const height = Math.max(6, part * tall);
+  const box = { x: 1.5, y: 1.5, w: 23, h: height - 3 };
   return (
     <svg className="st-stack" width="26" height={height} aria-hidden="true">
-      {part > 0 && <path className={hand ? 'rim' : 'fill'} d={frame(box, seed, hand)} />}
-      {part > 0 && hand && <path className="hatch" d={hatch(box, gapOf(), seed)} />}
+      <path className={hand ? 'rim' : 'fill'} d={frame(box, seed, hand)} />
+      {hand && <path className="hatch" pathLength="1" d={hatch(box, gapOf(), seed)} />}
     </svg>
   );
 }

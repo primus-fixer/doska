@@ -17,10 +17,9 @@ export const demoStats = {
     const now = today();
     const { start } = await demoBook.now();
     const pages = await demoBook.pages(daysOf(from, to));
-    // Прошлый такой же период, а если этот ещё идёт — столько же его дней.
+    // Прошлый такой же период, а если этот ещё идёт — по тот же день: недели, месяца или года.
     const [a, b] = termOf(term, stepTerm(term, from, -1));
-    const part = add(a, diff(from, now));
-    const before = await demoBook.pages(daysOf(a, to >= now && part < b ? part : b));
+    const before = await demoBook.pages(daysOf(a, to >= now ? stepTerm(term, now, -1) : b));
 
     const all = pages.flatMap((p) => linesIn(p).filter((l) => !l.until && l.day === p.day));
     const tasks = all.filter(isTask);
