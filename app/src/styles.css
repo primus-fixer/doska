@@ -2554,8 +2554,15 @@
   margin-bottom: 4px;
 }
 
+.st-both {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .st-aside {
-  margin-left: 6px;
+  flex: none;
   color: var(--ink2);
   font-size: calc(13px * var(--lk));
   font-weight: 400;
@@ -3185,6 +3192,10 @@
   line-height: var(--step);
   text-align: right;
   white-space: nowrap;
+}
+
+.st-date.long {
+  font-size: calc(13px * var(--lkt));
 }
 
 .st-date small {

@@ -345,6 +345,10 @@
   font-size: calc(20px * var(--page-k));
 }
 
+[data-byhand] .page .st-date.long {
+  font-size: calc(18px * var(--page-k));
+}
+
 [data-byhand] .page :is(.st-date, .st-day, .st-col) :is(small, .ww) {
   font-size: calc(17px * var(--page-k));
 }

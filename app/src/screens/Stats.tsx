@@ -326,8 +326,13 @@ function EventsPart({ s, only }: Props) {
   const days = list.reduce((n, e) => n + inside(e.day, e.until), 0);
   return (
     <section className="st-part">
-      <h2 className="sec">
-        На несколько дней {term !== 'week' && <span className="st-aside num">{daysText(days)}</span>}
+      <h2 className="sec st-both">
+        События на несколько дней
+        {term !== 'week' && (
+          <span className="st-aside num" aria-label={`Всего ${daysText(days)}`}>
+            {daysText(days)}
+          </span>
+        )}
       </h2>
       {list.map((e) => (
         <button key={e.id} type="button" className={`st-row plainrow ${e.ink}`} onClick={() => desk.openDay(e.day)}>
@@ -443,7 +448,7 @@ function DonePart({ s, only }: Props) {
   return (
     <section>
       <div className="st-title">
-        <h2 className="sec">{term === 'year' ? 'Главное за год' : 'Что сделано'}</h2>
+        <h2 className="sec">{term === 'year' ? 'Главное' : 'Что сделано'}</h2>
         <button
           type="button"
           className="btn small"
@@ -458,7 +463,7 @@ function DonePart({ s, only }: Props) {
       </div>
       {daily(list).map(([day, lines]) => (
         <div key={day} className="st-group">
-          <button type="button" className="st-date num" title={`Открыть ${dayMonth(day)}, ${WEEKDAYS[weekday(day)]}`} onClick={() => desk.openDay(day)}>
+          <button type="button" className={`st-date num${term === 'year' ? ' long' : ''}`} title={`Открыть ${dayMonth(day)}, ${WEEKDAYS[weekday(day)]}`} onClick={() => desk.openDay(day)}>
             <DateText day={day} month={term === 'year'} />
           </button>
           <ul>
