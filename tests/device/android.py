@@ -1,4 +1,5 @@
-"""«Доска» на настоящем Android (эмулятор): напоминания, виджеты, быстрый ввод, фото и печать — в том числе когда она закрыта.
+"""«Доска» на настоящем Android (эмулятор): напоминания, виджеты, быстрый ввод, фото, печать и итоги — в том числе когда она
+закрыта.
 
     python3 tests/device/android.py <doska.apk> [шаги]
 
@@ -149,7 +150,8 @@ def notices():
             continue
         tag = re.search(r"tag=(\S+)", block)
         title = re.search(r"android\.title=String \((.*)\)", block)
-        text = re.search(r"android\.text=String \((.*)\)", block)
+        # В тексте бывает несколько строк.
+        text = re.search(r"android\.text=String \((.*?)\)\s*\n", block, re.S)
         out[tag.group(1) if tag else "?"] = tuple(x.group(1).replace("\xa0", " ") if x else "" for x in (title, text))
     return out
 
@@ -371,6 +373,7 @@ def main(apk, only=()):
         "reboot": lambda: reboot(page),
         "update": lambda: update(page, apk),
         "resize": resize,
+        "totals": lambda: totals(page),
     }
     for name, go in steps.items():
         if not only or name in only:
@@ -932,6 +935,89 @@ def resize():
     shot("18-сжат")
     print("  дел в виджете было", was, "стало", count())
     check("сжали — строк меньше", 0 < count() < was, (was, count()))
+
+
+def totals(page):
+    step("Итоги и фильтр: вечер воскресенья и 31 декабря, свои слова, воронка (50, 52, 58–63)")
+    launch(page)
+    sunday = "2026-12-27"
+    page.call("reminders_set", change={"prefs": {"on": True, "morning": None, "evening": "21:00", "open": False}})
+    packed = page.add(sunday, "Собрать вещи", kind="task", ink="own")
+    page.add(sunday, "Проверить билеты", kind="task", ink="work")
+    page.call("line_mark", id=packed, mark="done", session=None)
+
+    def ask(term, a, b):
+        return page.call("stats", ask={"term": term, "from": a, "to": b, "before": [a, a]})
+
+    def count(*days):
+        of = [d[ink] for d in ask(*days)["days"] for ink in ("own", "work")]
+        return [sum(x["done"] for x in of), sum(sum(x.values()) for x in of)]
+
+    def shown():
+        """Срок, заголовок и числа на экране."""
+        term, title, big = page.js("['.stathead .seg .on', '.date.range', '.st-big'].map(s => document.querySelector(s)?.textContent ?? '')")
+        return term, title.replace("\xa0", " "), [int(x) for x in re.findall(r"\d+", big)]
+
+    def evening(day, name, numbers):
+        """Вечером в этот день: уведомление со счётом; кнопка «Итоги» нажата."""
+        home()
+        sh(f"am kill {APP}")
+        set_time(f"{day} 20:59:50")
+        want = "За {} сделано {} из {}".format(name, *numbers)
+        got = until(lambda: (n := notices().get("evening")) and want in n[1] and n, 40)
+        print("  вечером:", got)
+        check(f"вечером — «{want}»", got, notices())
+        shade()
+        unfold(want)
+        shot(f"19-вечер-{name}")
+        check("кнопка «Итоги» есть", tap(lambda n: n.text == "Итоги", 8))
+        page.connect()
+
+    week, month = count("week", "2026-12-21", sunday), count("month", "2026-12-01", "2026-12-31")
+    evening(sunday, "неделю", week)
+    got = until(lambda: (s := shown())[0] == "Неделя" and s[2] and s, 15)
+    check("она открывает итоги этой недели, числа те же", got and got[1].startswith("21–27 дек") and got[2] == week, (shown(), week))
+    time.sleep(1)
+    shot("19-итоги-недели")
+    touch(page, ".st-words textarea")
+    sh("input text 'Bilety%skupil,%sveschi%ssobral'")
+    said = lambda: [w["text"] for w in ask("week", "2026-12-21", sunday)["words"]]  # noqa: E731
+    check("свои слова записались сами", until(lambda: said() == ["Bilety kupil, veschi sobral"], 8), said())
+    shot("19-слова")
+    page.js("document.activeElement.blur()")
+    time.sleep(1)
+    # Первое «Назад» может только убрать клавиатуру.
+    for _ in range(2):
+        if page.js("!!document.querySelector('.stathead')"):
+            sh("input keyevent KEYCODE_BACK")
+            time.sleep(1)
+    check("«Назад» — страница дня, «Доска» не свернулась", page.js("!!document.querySelector('.leaf .rows')") and APP in front(), front())
+    until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == "27", 5)
+
+    touch(page, ".filter-btn")
+    check("воронка открывает окно снизу", until(lambda: page.js("!!document.querySelector('.sheet.filter')"), 5))
+    touch(page, ".sheet.filter .chip", "Рабочее")
+    rows = lambda: page.js("[...document.querySelectorAll('.leaf .entry')].map(e => [e.querySelector('.t').textContent, e.classList.contains('work')])")  # noqa: E731
+    check("страница над ним — уже только рабочее", until(lambda: (r := rows()) and all(x[1] for x in r), 5), rows())
+    shot("19-фильтр")
+    touch(page, ".sheet.filter .btn.primary")
+    strip = lambda: (page.js("document.querySelector('.sift')?.textContent") or "").replace("\xa0", " ")  # noqa: E731
+    check("полоска говорит, что показано и сколько скрыто", until(lambda: re.match(r"Только рабочее\. Скрыто \d", strip()), 5), strip())
+    shot("19-отобрано")
+    if page.call("reminders")["phone"]["widgets"]:
+        home()
+        check("виджет фильтра не замечает", seek("Собрать вещи"), [n for n in screen() if n.desc][:20])
+    home()
+    sh(f"am kill {APP}")
+    launch(page)
+    check("после перезапуска видно всё", until(rows, 10) and not strip() and any(not x[1] for x in rows()), (strip(), rows()))
+
+    evening("2026-12-31", "декабрь", month)
+    got = until(lambda: (s := shown())[0] == "Месяц" and s[2] and s, 15)
+    check("она открывает итоги месяца", got and got[1] == "Декабрь 2026" and got[2] == month, (shown(), month))
+    check("в них — и слова недели", until(lambda: "Bilety kupil" in page.js("document.querySelector('.st-words')?.textContent ?? ''"), 5), page.js("document.querySelector('.st-words')?.textContent"))
+    time.sleep(1)
+    shot("19-итоги-месяца")
 
 
 def front():
