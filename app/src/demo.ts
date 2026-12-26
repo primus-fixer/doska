@@ -3,6 +3,7 @@
 import type { Api, ClaudeStatus, LockStatus, Phone, RemindPrefs, Reminders } from './api';
 import { demoBackup, type CloudStatus, type LanView } from '@primus-fixer/kit/ui';
 import { common, demoBook, demoCount } from './demoBook';
+import { demoHabits, demoPhotos } from './demoHabits';
 import { demoMore } from './demoMore';
 import { NAME } from './ui';
 
@@ -154,12 +155,19 @@ export const demo: Api = {
     throw 'в демо обновлений нет';
   },
   onUpdateProgress: quiet,
-  about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount() }),
+  about: async () => ({ version: __APP_VERSION__, key_method: 'demo', device: 'демо', records: demoCount(), photos: [3, 1_240_000] }),
   openLink: async (url) => void window.open(url, '_blank', 'noopener'),
   // Страница дня — выдуманные записи (demoBook.ts).
   ...demoBook,
-  // Наборы и поиск (demoMore.ts).
+  // Наборы и поиск (demoMore.ts), привычки и фото (demoHabits.ts).
   ...demoMore,
+  ...demoHabits,
+  ...demoPhotos,
+  // Внутри чужой страницы печатать нельзя.
+  print: async () => {
+    if (window.self !== window.top) throw 'Здесь только просмотр: печатает сама «Доска»';
+    window.print();
+  },
   claudeStatus: async () => ({ ...claude, log: claude.on ? claude.log : [] }),
   claudeSet: async (on, write) => (claude = { ...claude, on, write: on && write }),
   claudeLog: async () => [],

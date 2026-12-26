@@ -2,8 +2,9 @@
 // Экраны не знают, какое оформление включено. Новое добавляется файлом рядом и строкой в index.ts.
 import type { Tokens } from '@primus-fixer/kit/ui';
 
-/** Знаки слева от строки — рисунки 28 × 28: в рукописных шрифтах галочек и стрелок нет. */
-export type Marks = { ring: string; check: string; cross: string; arrow: string; dash: string; event: string };
+/** Знаки слева от строки — рисунки 28 × 28: в рукописных шрифтах галочек и стрелок нет. `box` — клетка привычки, `fill` —
+ * чем она отмечена: у соседних клеток штрихи разные. Отмечена не вся — штрихов меньше, а с `level` клетка залита снизу. */
+export type Marks = { ring: string; check: string; cross: string; arrow: string; dash: string; event: string; box: string; fill: string[]; level?: boolean };
 
 /** Цвета одной темы: рамка приложения (переменные kit) и страница. Страница — те же имена плюс свои: линовка, поля,
  * край листа, чернила. В стилях они становятся `--page-…`. */

@@ -29,7 +29,7 @@ export default function DeletedSection() {
             <span className={`hand ${d.ink}`}>{d.text}</span>
             <span className="small muted">
               {d.repeat ? `${d.repeat}, с ` : ''}
-              {d.day ? dayMonth(d.day, desk.today) : 'без даты'}
+              {d.habit ? 'привычка' : d.day ? dayMonth(d.day, desk.today) : 'без даты'}
             </span>
           </span>
           <button
@@ -37,7 +37,8 @@ export default function DeletedSection() {
             className="btn line small"
             onClick={() => {
               setList((l) => l.filter((x) => x.id !== d.id));
-              void desk.act('Возвращено на страницу', () => api.lineRestore(d.id), d.day ? () => desk.openDay(d.day!) : () => desk.go('someday'));
+              const open = d.habit ? () => desk.openHabits(desk.today) : d.day ? () => desk.openDay(d.day!) : () => desk.go('someday');
+              void desk.act(d.habit ? 'Привычка возвращена' : 'Возвращено на страницу', () => api.lineRestore(d.id), open);
             }}
           >
             Вернуть

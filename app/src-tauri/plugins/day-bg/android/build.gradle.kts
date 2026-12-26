@@ -32,4 +32,6 @@ dependencies {
     implementation(project(":tauri-android"))
     // Вызов Rust без окна и точные будильники — общие, из kit.
     implementation(project(":tauri-plugin-kit-bg"))
+    // Снимки из «Поделиться»: любой вид, который знает Android, — в уменьшенный JPEG.
+    implementation(project(":tauri-plugin-kit-media"))
 }

@@ -6,7 +6,9 @@ use doska_core::book::Book;
 use doska_core::clock::Clock;
 use doska_core::edit::{Desk, NewLine};
 use doska_core::glance::{glance, Glance};
-use doska_core::records::{Kind, State};
+use doska_core::habits::{Amount, NewHabit};
+use doska_core::records::{Goal, Kind, Often, State};
+use doska_core::remind::{act, Act};
 use doska_core::Store;
 
 const DAY: &str = "2026-12-24";
@@ -131,4 +133,43 @@ fn a_pin_code_leaves_only_numbers() {
     for word in ["Дежурство", "Созвон", "отчёт", "посылку", "Завтрашнее"] {
         assert!(!all.contains(word), "{word} видно");
     }
+}
+
+/// Виджет «Привычки»: клетки сегодняшнего дня с одним числом рядом; нажали — отмечена или прибавился шаг.
+#[test]
+fn habits_have_their_own_widget() {
+    let dir = Tmp::new();
+    let (mut st, c) = (dir.store("a"), clock("12:00"));
+    let mut save = |n: u32, text: &str, often: Often, goal: Option<Goal>| Desk::new(&mut st, &c).habit_save(&id(n), NewHabit { text: text.into(), ink: Default::default(), often, remind: None, goal }).unwrap();
+    save(1, "Зарядка", Often::default(), None);
+    save(2, "Читать", Often::default(), Some(Goal { n: 20, unit: "страниц".into(), step: 5 }));
+    save(3, "Бег", Often::Times { times: 4 }, None);
+    save(4, "Английский", Often::Days { days: vec![1, 3, 5] }, None);
+    for (n, day) in [(1, "2026-12-22"), (1, "2026-12-23"), (3, "2026-12-21"), (3, "2026-12-22")] {
+        Desk::new(&mut st, &c).habit_mark(&id(n), d(day), Amount::Exact { n: 1 }).unwrap();
+    }
+    let see = |st: &Store, hidden: bool| glance(&Book::new(st, &c), hidden, None, &["habits".into()]).unwrap().0;
+    let tiles = |g: &Glance| g.habits.iter().map(|h| (h.text.clone(), h.on, h.part, h.extra.clone(), h.run)).collect::<Vec<_>>();
+    let g = see(&st, false);
+    assert_eq!(tiles(&g), [("Зарядка".into(), false, 0.0, "2".into(), true), ("Читать".into(), false, 0.0, "0/20".into(), false), ("Бег".to_string(), false, 0.0, "2/4".to_string(), false)]);
+    assert_eq!((g.habits_sub.as_str(), g.habits[0].said.as_str(), g.habits[1].said.as_str()), ("отмечено 0 из 3", "Зарядка, не отмечено, 2 дня подряд", "Читать, 0 из 20 страниц"));
+    for n in [1, 2, 3] {
+        assert_eq!(act(&mut st, &c, &Act::Habit { id: id(n) }).unwrap(), None);
+    }
+    let g = see(&st, false);
+    assert_eq!(tiles(&g), [("Читать".into(), false, 0.25, "5/20".into(), false), ("Зарядка".into(), true, 1.0, "3".into(), true), ("Бег".to_string(), true, 1.0, "3/4".to_string(), false)]);
+    assert_eq!(g.habits_sub, "отмечено 2 из 3");
+    // Отмеченные уходят вниз, но не из-под пальца: пока виджет не обновился сам, они на месте.
+    let (_, order) = glance(&Book::new(&st, &c), false, None, &["habits".into()]).unwrap();
+    assert_eq!(order, [id(2), id(1), id(3)]);
+    let still = glance(&Book::new(&st, &c), false, Some(&[id(1), id(2), id(3)]), &["habits".into()]).unwrap().0;
+    assert_eq!(still.habits.iter().map(|h| h.text.as_str()).collect::<Vec<_>>(), ["Зарядка", "Читать", "Бег"]);
+    // Нажали ещё раз — отметка снята.
+    act(&mut st, &c, &Act::Habit { id: id(1) }).unwrap();
+    assert!(!see(&st, false).habits[0].on);
+    // С PIN-кодом — только числа; нет такого виджета — и не читается.
+    let g = see(&st, true);
+    assert_eq!((g.habits.len(), g.habits_sub.as_str()), (0, "отмечено 1 из 3"));
+    assert!(!serde_json::to_string(&g).unwrap().contains("Зарядка"));
+    assert_eq!(glance(&Book::new(&st, &c), false, None, &placed()).unwrap().0.habits, []);
 }

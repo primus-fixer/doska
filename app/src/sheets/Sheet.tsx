@@ -1,8 +1,10 @@
 // Окно поверх: закрывается кнопкой, нажатием мимо и клавишей Esc.
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
+import { imagesOf, pasted } from '../photos';
 import { Icon } from '../ui';
 
-export function Sheet({ title, label, onClose, children, className = '' }: { title: string; label?: string; onClose: () => void; children: ReactNode; className?: string }) {
+/** `onFiles` — что сделать со снимками, которые вставили или перетащили в окно. */
+export function Sheet({ title, label, onClose, onFiles, children, className = '' }: { title: string; label?: string; onClose: () => void; onFiles?: (files: File[]) => void; children: ReactNode; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<Element | null>(null);
   useEffect(() => {
@@ -28,8 +30,19 @@ export function Sheet({ title, label, onClose, children, className = '' }: { tit
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const take = (e: ClipboardEvent | DragEvent, files: File[]) => {
+    if (!onFiles || !files.length) return;
+    e.preventDefault();
+    onFiles(files);
+  };
   return (
-    <div className="sheet-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="sheet-back"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onPaste={(e) => take(e, pasted(e.clipboardData))}
+      onDragOver={(e) => onFiles && e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDrop={(e) => take(e, imagesOf(e.dataTransfer.files))}
+    >
       <div
         className={`sheet ${className}`}
         ref={box}

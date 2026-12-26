@@ -41,6 +41,12 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
@@ -107,6 +113,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/doska_widget_week" />
+        </receiver>
+
+        <receiver
+            android:name="io.github.primusfixer.doska.day.HabitsWidget"
+            android:exported="false"
+            android:label="@string/doska_habits_label"
+            android:process=":day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doska_widget_habits" />
         </receiver>
     </application>
 </manifest>

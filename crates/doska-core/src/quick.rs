@@ -1,11 +1,12 @@
 //! Быстрый ввод: дело записывают, не открывая «Доски», — над главным экраном телефона, в окошке по сочетанию клавиш на
-//! компьютере и из «Поделиться». Понимается то же, что на странице, а строка ложится на сегодня или куда сказано.
+//! компьютере и из «Поделиться», в том числе вместе со снимками. Понимается то же, что на странице, а строка ложится на сегодня или куда сказано.
 
 use crate::book::{Book, Colours, Reading};
 use crate::clock::Clock;
 use crate::edit::{Desk, NewLine, Written};
 use crate::parse::Read;
-use crate::records::Ink;
+use crate::photos::NewPhoto;
+use crate::records::{Ink, Kind};
 use crate::words;
 use crate::Res;
 use jiff::civil::Date;
@@ -47,17 +48,27 @@ pub fn read(st: &Store, clock: &Clock, colours: &mut Colours, q: &Quick) -> Res<
     book.read(&q.text, "", Some(clock.today()), &q.how(), colours.of(&book)?)
 }
 
-/// Записывает дело. Пустая строка — ошибка: записывать нечего.
-pub fn add(st: &mut Store, clock: &Clock, colours: &mut Colours, q: &Quick) -> Res<Added> {
-    if q.text.trim().is_empty() {
+/// Записывает дело. Пустая строка — ошибка: записывать нечего. Снимки ([`NewPhoto`]) прикрепляются к нему, а одни, без
+/// слов, — это заметка «Фото».
+pub fn add(st: &mut Store, clock: &Clock, colours: &mut Colours, q: &Quick, photos: &[NewPhoto]) -> Res<Added> {
+    if q.text.trim().is_empty() && photos.is_empty() {
         return Err("Нечего записывать".into());
     }
+    // К снимку написали только день — это тоже заметка «Фото», но на тот день.
+    let bare = !photos.is_empty() && read(st, clock, colours, q)?.text.trim().is_empty();
     let id = crate::new_id()?;
     let today = clock.today();
-    let new = NewLine { id: id.clone(), day: Some(today), ink: q.pen, note: q.note.clone(), ..NewLine::default() };
+    let kind = if bare { Kind::Note } else { Kind::Task };
+    let new = NewLine { id: id.clone(), day: Some(today), kind, ink: q.pen, note: q.note.clone(), ..NewLine::default() };
     let how = Reading { typing: false, ..q.how() };
-    let (change, wrote) = Desk::new(st, clock).write(Written { id: id.clone(), text: q.text.clone(), new: Some(new), next: false, how }, colours)?;
-    let line = Book::new(st, clock).line(&change.line.unwrap_or(id))?;
+    let text = if bare { format!("Фото {}", q.text).trim_end().to_string() } else { q.text.clone() };
+    let mut desk = Desk::new(st, clock);
+    let (line, wrote) = desk.put_written(Written { id, text, new: Some(new), next: false, how }, colours)?;
+    for p in photos {
+        desk.put_photo(&line, p)?;
+    }
+    desk.commit()?;
+    let line = Book::new(st, clock).line(&line)?;
     let day = line.as_ref().and_then(|l| l.day);
     let place = match (&wrote.went, line) {
         (Some(w), _) => w.said.clone(),

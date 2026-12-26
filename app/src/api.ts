@@ -1,17 +1,17 @@
 // Команды приложения: вход, связь по Wi-Fi, облако, резервные копии и обновления — общие, из kit; страница дня — ниже
 // (`src-tauri/src/day.rs`). В браузере (`npm run dev`) вместо них — демо в памяти (demo.ts).
-import { backupCommands, cloudCommands, lockCommands, updateCommands, wifiCommands } from '@primus-fixer/kit/ui';
+import { backupCommands, cloudCommands, lockCommands, printPage, updateCommands, wifiCommands, type Paper } from '@primus-fixer/kit/ui';
 import type { Day } from './dates';
 import { demo } from './demo';
 import type { Rule } from './repeat';
 
-export { LOCKED, type LockStatus } from '@primus-fixer/kit/ui';
+export { LOCKED, type LockStatus, type Paper } from '@primus-fixer/kit/ui';
 
 /** Запущено внутри приложения (Tauri), а не в браузере. */
 export const inApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-/** О приложении — для экрана настроек. */
-export type About = { version: string; key_method: string; device: string; records: number };
+/** О приложении — для экрана настроек; `photos` — сколько фото и сколько байт они занимают. */
+export type About = { version: string; key_method: string; device: string; records: number; photos: [number, number] };
 
 export type Kind = 'task' | 'event' | 'note';
 export type Ink = 'own' | 'work';
@@ -45,7 +45,14 @@ export type Line = {
   repeat: Every | null;
   /** За сколько минут напомнить; null — как в настройках, пустой список — не напоминать. */
   remind: number[] | null;
+  /** Фото — только у этого дня повтора. */
+  photos: Photo[];
 };
+
+/** Фото к строке: `photo` и `small` — номера вложений, снимок целиком и уменьшенный для страницы; `size` — байт. */
+export type Photo = { id: string; photo: string; small: string; w: number; h: number; size: number };
+/** Новое фото: оба снимка — JPEG в base64. */
+export type NewPhoto = { id: string; data: string; small: string; w: number; h: number };
 
 /** Подпункт: номер у каждого свой. */
 export type Point = { id: string; text: string; done: boolean };
@@ -60,8 +67,8 @@ export type Every = { rule: Rule; label: string; day: Day };
 export type Page = { day: Day | null; off: boolean; short: boolean; spans: Line[]; top: Line[]; rest: Line[] };
 /** День в календаре: выходной ли и что на нём стоит. */
 export type DaySum = { day: Day; off: boolean; short: boolean; dots: { ink: Ink; done: boolean }[] };
-/** repeat — удалили повтор с этого дня: его правило словами. */
-export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; repeat: string | null; at: number };
+/** repeat — удалили повтор с этого дня: его правило словами; habit — это привычка. */
+export type Deleted = { id: string; text: string; ink: Ink; day: Day | null; repeat: string | null; habit: boolean; at: number };
 export type Now = {
   day: Day;
   time: string;
@@ -117,6 +124,38 @@ export type Pack = NewSet & { id: string; long: boolean };
 export type Packs = { list: Pack[]; trip_off: boolean };
 /** Куда встанет строка набора: `late` — её день прошёл, встанет на сегодня; `on` — ставить ли, пока не сказали иначе. */
 export type Planned = { day: Day; until: Day | null; time: string | null; kind: Kind; ink: Ink; text: string; late: boolean; on: boolean };
+
+/** Когда привычка нужна: в какие дни недели (1 — понедельник; все семь — каждый день) или сколько раз в неделю. */
+export type Often = { days: number[] } | { times: number };
+/** Сколько нужно за день: «8 стаканов». Одно нажатие прибавляет `step`. */
+export type Goal = { n: number; unit: string; step: number };
+/** Сколько сделано за день и сколько было нужно тогда: цель могли поменять. */
+export type Count = { day: Day; n: number; of: number };
+/** Отметка: прибавить столько-то или поставить ровно столько; 0 — не сделано. */
+export type Amount = { by: number } | { n: number };
+/** Привычка за дни, о которых спросили. */
+export type Habit = {
+  id: string;
+  text: string;
+  ink: Ink;
+  often: Often;
+  /** Во сколько напомнить, если к этому часу не отмечена; null — не напоминать. */
+  remind: string | null;
+  /** Сколько за день; null — просто сделана или нет. */
+  goal: Goal | null;
+  /** С какого дня она идёт и по какой; null — идёт и сейчас. */
+  from: Day;
+  until: Day | null;
+  /** Дни, которые засчитаны. */
+  done: Day[];
+  /** Сколько сделано по дням — у привычки с количеством. */
+  counts: Count[];
+  /** Сколько раз она была нужна за эти дни по сегодняшний. */
+  plan: number;
+  /** Серия: сколько раз подряд — дней, а у «4 раз в неделю» недель, — сейчас и в лучший раз. */
+  run: { now: number; best: number };
+};
+export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind' | 'goal'>;
 
 /** Подошедшие слова: с какого знака и по какой, без него. */
 export type Spots = [number, number][];
@@ -202,6 +241,29 @@ const real = {
   setRemove: (id: string) => call<Done>('set_remove', { id }),
   setRestore: () => call<Done>('set_restore'),
 
+  // Привычки (`src-tauri/src/habits.rs`): что было с `from` по `to`.
+  habits: (from: Day, to: Day) => call<Habit[]>('habits', { from, to }),
+  /** Новая или поправленная: сохранения одного окна возвращаются одним «Вернуть». */
+  habitSave: (id: string, habit: NewHabit, session: string | null) => call<Done>('habit_save', { id, habit, session }),
+  /** `session` — нажатия «+» подряд возвращаются одним «Вернуть». */
+  habitMark: (id: string, day: Day, amount: Amount, session: string | null = null) => call<Done>('habit_mark', { id, day, amount, session }),
+  /** На место выше (-1) или ниже (1). */
+  habitMove: (id: string, by: -1 | 1) => call<Done>('habit_move', { id, by }),
+  /** Последний день; null — идёт дальше. */
+  habitEnd: (id: string, until: Day | null) => call<Done>('habit_end', { id, until }),
+  habitRemove: (id: string) => call<Done>('habit_remove', { id }),
+
+  // Фото (`src-tauri/src/photos.rs`).
+  photoAdd: (line: string, photo: NewPhoto, session: string | null) => call<Done>('photo_add', { line, photo, session }),
+  photoRemove: (line: string, id: string) => call<Done>('photo_remove', { line, id }),
+  /** Снимок по номеру вложения — адресом `data:`; null — ещё не пришёл с другого устройства. */
+  blobUrl: (id: string) => call<string | null>('blob_url', { id }),
+  /** На компьютере сохраняет снимок в «Загрузки» и говорит куда, на телефоне — «Поделиться». */
+  photoShare: (id: string, name: string) => call<string>('photo_share', { id, name }),
+
+  /** Печатает то, что лежит в `.paper-root`: на компьютере — окно печати WebView, на телефоне — печать Android. */
+  print: (name: string, paper: Paper) => printPage(name, paper),
+
   // Коннектор Claude (`src-tauri/src/claude.rs`).
   claudeStatus: () => call<ClaudeStatus>('claude_status'),
   claudeSet: (on: boolean, write: boolean) => call<ClaudeStatus>('claude_set', { on, write }),
@@ -225,7 +287,7 @@ const real = {
    * настройки, поставить виджет. */
   phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
   /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
-  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' }>('opened'),
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' }>('opened'),
   onOpened: (f: () => void) => on('opened', f),
   /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
   onChanged: (f: () => void) => on('changed', f),

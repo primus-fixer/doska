@@ -30,6 +30,13 @@
   scrollbar-width: thin;
 }
 
+/* Долгое нажатие на кнопку — её дело, а не выделение слова на ней: так на телефоне открывают число у привычки. */
+.screen button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .app.wide,
 .app.phone {
   height: 100%;
@@ -261,13 +268,62 @@
   margin-right: 4px;
 }
 
+/* «28 дек – 3 янв» и «Сейчас» рядом на телефоне не помещаются: к этой неделе возвращает меню «Ещё» и повторное нажатие на
+   «Неделю». На узком телефоне кнопки ещё и теснее, а при крупном шрифте лупа уходит в то же меню. */
+@media (max-width: 479px) {
+  .app.phone .weekpage .datebtns .btn {
+    display: none;
+  }
+}
+
+@media (max-width: 399px) {
+  [data-large] .app.phone .datebtns .find {
+    display: none;
+  }
+
+  [data-large] .app.phone .weekpage .date.range {
+    font-size: calc(22px * var(--page-f));
+  }
+}
+
+@media (max-width: 359px) {
+  .app.phone .dm svg {
+    display: none;
+  }
+
+  html:not([data-byhand]) .app.phone .weekpage .date.range {
+    font-size: calc(22px * var(--page-f));
+  }
+
+  [data-byhand] .app.phone .weekpage .date.range {
+    font-size: calc(29px * var(--page-k));
+  }
+}
+
+.app.phone .datebtns .icon-btn {
+  width: clamp(36px, 10.6vw, 44px);
+}
+
 .datebtns .sum {
   margin-right: 8px;
 }
 
-/* В узком окне дате нужно место, а «Сегодня» есть и в меню слева. */
+/* В узком окне дате нужно место: значки теснее, а «Сегодня» есть и в меню слева. */
 @media (max-width: 1060px) {
   .app.wide .spread .datebtns .btn {
+    display: none;
+  }
+
+  .app.wide .spread .datebtns .icon-btn {
+    width: 34px;
+  }
+
+  .app.wide .spread .datehead:not(.second) {
+    column-gap: 4px;
+    padding-inline: 16px 8px;
+  }
+
+  .app.wide .spread .dm svg {
     display: none;
   }
 }
@@ -313,6 +369,131 @@
 
 .app.wide .weekpage .datehead {
   padding-block: 4px;
+}
+
+/* По разделам: сверху дела и шкала, снизу события и заметки — на обоих листах вровень. */
+
+.low {
+  flex: 0 0 clamp(210px, 38%, 350px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--page-cell, var(--line));
+}
+
+.part {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.part > .sec,
+.part-head {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px 2px 22px;
+}
+
+.part-head {
+  padding: 10px 16px 4px;
+  border-top: 1px solid var(--page-cell, var(--line));
+}
+
+/* На телефоне разделы идут подряд: под каждым — чистая строка, под последним — всё, что осталось. */
+.app.phone .parts .rows:not(:last-child) {
+  flex: none;
+}
+
+.app.phone .parts .rows:not(:last-child) .blank {
+  flex: none;
+  height: var(--step);
+}
+
+.icon-btn.on {
+  background: var(--inset);
+}
+
+/* Вид строки: перед словом — его знак, тот же, что слева от строки. */
+.kinds button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.kinds button::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+}
+
+.kinds button:nth-child(2)::before {
+  width: 9px;
+  height: 9px;
+  margin-inline: 1px;
+  border-radius: 0;
+  rotate: 45deg;
+}
+
+.kinds button:nth-child(3)::before {
+  height: 0;
+  border-width: 1.6px 0 0;
+  border-radius: 0;
+}
+
+/* «День» в настройках: что значат знаки. */
+.signs dl {
+  display: grid;
+  gap: 5px;
+  margin: 6px 0 10px;
+}
+
+.signs dl > div {
+  display: grid;
+  grid-template-columns: 24px 96px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.signs :is(dt, dd) {
+  margin: 0;
+}
+
+.signs dt {
+  font-weight: 500;
+}
+
+.signs svg {
+  align-self: center;
+  justify-self: center;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* На телефоне пояснение — под словом: в две колонки оно рвётся на обрывки. */
+.app.phone .signs dl > div {
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+}
+
+.app.phone .signs dd {
+  grid-column: 2;
+}
+
+.signs svg[width='17'] {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
 }
 
 /* Вчера осталось… */
@@ -365,11 +546,15 @@
 .set,
 .fline,
 .hand,
+.habit,
+.htr,
+.hrow,
+.hmonth,
 .quick-text {
   --ink-of: var(--own);
 }
 
-:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .sub, .set, .fline, .hand, .quick-text).work {
+:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .sub, .set, .fline, .hand, .habit, .htr, .hrow, .hmonth, .quick-text).work {
   --ink-of: var(--work);
 }
 
@@ -1422,6 +1607,755 @@
   border-top: 1px solid var(--line);
 }
 
+/* ---------- Привычки ---------- */
+
+/* Клетка: рисунок 28 × 28, отмеченная — заштрихована. */
+.box {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--page-mark);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.box .fill {
+  stroke-dasharray: 1;
+}
+
+.box .level {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.5;
+}
+
+/* Внизу страницы дня: на компьютере — сколько нужно рядов, на телефоне — одна линейка, остальное сбоку. */
+.habits {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--gut) minmax(0, 1fr);
+  border-top: 1px solid var(--page-cell, var(--line));
+}
+
+.keyboard .habits {
+  display: none;
+}
+
+.habits-all {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+}
+
+.habits-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  padding-right: 14px;
+}
+
+.app.phone .habits-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+/* Низкое окно: привычки — в одну строку, как на телефоне, а место — делам. */
+@media (max-height: 680px) {
+  .app.wide .habits-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .low {
+    flex-basis: clamp(172px, 38%, 350px);
+  }
+}
+
+.habit {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-of);
+  font-family: var(--page-font);
+  font-size: calc(var(--page-size) * 0.94);
+  font-weight: var(--page-weight);
+  line-height: calc(30px / var(--page-lz));
+  white-space: nowrap;
+}
+
+.habit .t {
+  padding-right: 0.12em;
+}
+
+.habit.on .t {
+  color: color-mix(in srgb, var(--ink-of) 83%, var(--bg));
+}
+
+.habit-n {
+  color: var(--ink2);
+  font-size: calc(13px * var(--lkt));
+  line-height: calc(18px * var(--page-fl));
+}
+
+/* Серия: сколько раз подряд. */
+.habit-n.run {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Сетка месяца на компьютере: имя, дни, сколько вышло. */
+
+.datehead.months {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.app.wide .datehead.months > .seg {
+  order: -1;
+  grid-column: 2;
+}
+
+.app.wide .datehead.months > .date {
+  order: -2;
+  grid-column: 1;
+}
+
+.app.phone .datehead.months {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.app.phone .datehead.months > .seg {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.app.phone .datehead.months > .btn {
+  justify-self: end;
+  margin-right: 8px;
+  font-size: calc(14px * var(--page-f));
+}
+
+.hwrap {
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 20px 20px 22px;
+}
+
+/* Имена — по самому длинному, остальное — дням. */
+.htable {
+  display: grid;
+  grid-template-columns: max-content repeat(var(--n), minmax(13px, 42px)) max-content;
+}
+
+.hhead,
+.htr {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.hhead {
+  position: sticky;
+  z-index: 3;
+  top: -2px;
+  background: var(--bg);
+}
+
+.hd {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 0 5px;
+}
+
+.hd .ww {
+  font-size: calc(11px * var(--lk));
+  line-height: calc(14px * var(--page-fl));
+}
+
+.hd .wn {
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+  font-weight: 400;
+}
+
+/* В узком окне числа не помещаются над каждой клеткой: остаются понедельники, первое и сегодня. */
+@container (max-width: 790px) {
+  .hd .ww {
+    font-size: calc(10px * var(--lk));
+  }
+
+  .hd:not(.mon, .today, :nth-child(2)) .wn,
+  .hd.mon:has(+ .today) .wn,
+  .hd.today + .hd.mon .wn {
+    visibility: hidden;
+  }
+}
+
+.hd.off,
+.hd.off .ww {
+  color: var(--page-red, var(--work));
+}
+
+.hd .halo {
+  inset: -2px -5px;
+  width: calc(100% + 10px);
+  height: calc(100% + 4px);
+}
+
+.htr {
+  border-top: 1px solid var(--page-rule, var(--line));
+}
+
+.htr:last-of-type {
+  border-bottom: 1px solid var(--page-rule, var(--line));
+}
+
+.hname {
+  min-width: 0;
+  padding: 0 14px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink-of);
+  text-align: left;
+}
+
+.htr .hname {
+  max-width: clamp(92px, 100cqw - 520px, 236px);
+}
+
+.hname .t {
+  display: block;
+  overflow: hidden;
+  font-family: var(--page-font);
+  font-size: calc(var(--page-size) * 0.92);
+  font-weight: var(--page-weight);
+  line-height: calc(32px / var(--page-lz));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hc {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-of);
+}
+
+.htr .hc {
+  --mon: transparent;
+  box-shadow: inset 1px 0 0 var(--mon);
+}
+
+.htr .hc.mon {
+  --mon: var(--page-rule, var(--line));
+}
+
+.htr .hc:first-of-type.mon {
+  --mon: transparent;
+}
+
+.htr .box {
+  width: min(26px, 100% - 1px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.htr .hc.off {
+  background: color-mix(in srgb, var(--inset) 58%, transparent);
+}
+
+.htr .hc.today {
+  background: var(--page-now, var(--inset));
+}
+
+.hc:not(.on, .some) .rim {
+  opacity: 0.5;
+}
+
+.hc.today:not(.on) .rim {
+  opacity: 1;
+}
+
+.hc.later .rim {
+  opacity: 0.2;
+}
+
+/* В этот день не нужна — вместо клетки точка; всё равно сделали — отметка на месте. */
+.hc.free:not(.on, .some) .rim {
+  opacity: 0;
+}
+
+.hc.free:not(.on, .some, .later)::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.hc .box {
+  grid-area: 1 / 1;
+}
+
+.hc.over .box {
+  display: none;
+}
+
+@media (hover: hover) {
+  .htr button.hc:hover .rim {
+    opacity: 1;
+  }
+
+  .hname:hover .t {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 4px;
+  }
+}
+
+.htr button.hc:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+
+/* «18 из 25», под ним — серия. */
+.hsum small {
+  display: block;
+  font-size: calc(12px * var(--lk));
+  line-height: calc(15px * var(--page-fl));
+  color: var(--ink3);
+}
+
+.hsum {
+  align-self: center;
+  padding-left: 14px;
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hnew {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font-size: calc(14px * var(--lk));
+}
+
+.hempty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 34em;
+  padding: 10px 16px;
+  color: var(--ink2);
+  font-size: calc(15px * var(--lk));
+  line-height: calc(22px * var(--lkh));
+}
+
+.app.wide .hempty {
+  padding-inline: 22px;
+}
+
+/* Телефон: имя и сегодня — в размер пальца, под ними весь месяц полосой. */
+
+.hstrips {
+  padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.hruler,
+.hline {
+  display: flex;
+  gap: 2px;
+}
+
+.hruler {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.hruler span,
+.hline i {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+:is(.hruler, .hline) .mon:not(:first-child) {
+  margin-left: 4px;
+}
+
+.hruler span {
+  overflow: visible;
+  color: var(--ink2);
+  font-size: calc(12px * var(--lkt));
+  line-height: calc(16px * var(--page-fl));
+  white-space: nowrap;
+}
+
+/* Месяц кончился понедельником: числу тесно в последней клетке — прижимаем к правому краю. */
+.hruler span:last-child {
+  display: flex;
+  justify-content: flex-end;
+}
+
+[data-byhand] .hruler span:last-child {
+  padding-right: 2px;
+}
+
+.hrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  border-bottom: 1px solid var(--page-rule, var(--line));
+}
+
+.hrow .hname {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 6px 4px 0 0;
+}
+
+.hrow .hname .t {
+  flex: 1;
+  font-size: var(--page-size);
+}
+
+.hrow .run {
+  align-self: center;
+  margin-left: 8px;
+}
+
+.hrow .hname:has(+ .hline) {
+  grid-column: 1 / -1;
+}
+
+.hrow .hc {
+  justify-items: end;
+  min-height: 44px;
+}
+
+.hline {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  height: 44px;
+  padding: 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink-of);
+}
+
+.hline i {
+  height: 24px;
+  border: 1.2px solid color-mix(in srgb, var(--ink-of) 34%, transparent);
+  border-radius: 2px;
+}
+
+.hline i.off {
+  background: color-mix(in srgb, var(--inset) 76%, transparent);
+}
+
+.hline i.later {
+  border-color: color-mix(in srgb, var(--ink-of) 14%, transparent);
+}
+
+.hline i.free {
+  border-color: transparent;
+}
+
+.hline i.over {
+  visibility: hidden;
+}
+
+.hline i.today {
+  border-color: var(--ink-of);
+}
+
+/* Сделано не всё — столбик заполнен снизу на столько же. */
+.hline i.some {
+  background: linear-gradient(to top, color-mix(in srgb, var(--ink-of) 46%, transparent) var(--p, 50%), transparent 0);
+}
+
+.hline i.on {
+  border-color: var(--ink-of);
+  background: repeating-linear-gradient(-52deg, var(--ink-of) 0 1.6px, transparent 1.6px 3.6px);
+}
+
+/* Календарь привычки в её окне. */
+
+.habit-row {
+  gap: 12px 16px;
+}
+
+.habit-row input {
+  width: 9.4em;
+}
+
+.hmonth .mini-head .num {
+  text-align: center;
+}
+
+.card-text.habit-text {
+  margin: -8px 0 0;
+}
+
+.hm {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.hm .num {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--line);
+  border-radius: 9px;
+}
+
+.hm.off .num {
+  color: var(--warn);
+}
+
+.hm.free:not(.on) .num {
+  border-color: transparent;
+}
+
+.hm.today .num {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+.hm.on .num {
+  border-color: var(--ink-of);
+  background: var(--ink-of);
+  color: var(--bg);
+}
+
+.hm.some .num {
+  background: linear-gradient(to top, color-mix(in srgb, var(--ink-of) 30%, transparent) var(--p, 50%), transparent 0);
+}
+
+/* День, у которого под календарём меняют число. */
+.hm.sel .num {
+  outline: 2px solid var(--ink-of);
+  outline-offset: 2px;
+}
+
+.hm:disabled {
+  opacity: 0.65;
+}
+
+.hm-count {
+  margin: 10px -8px 0;
+  padding: 10px 8px 4px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.habit-run {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.habit-run svg {
+  flex: none;
+}
+
+/* Сколько сделано за день: минус, число, плюс. */
+
+.counter {
+  --ink-of: var(--own);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.counter.work {
+  --ink-of: var(--work);
+}
+
+.counter-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.counter-n {
+  flex: 0 1 168px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+}
+
+.counter-n input {
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font-size: 40px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.counter-n .small {
+  color: var(--ink2);
+  text-align: center;
+}
+
+.round-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+}
+
+.round-btn:disabled {
+  opacity: 0.35;
+}
+
+@media (hover: hover) {
+  .round-btn:not(:disabled):hover {
+    background: var(--inset);
+  }
+}
+
+.counter .chips {
+  justify-content: center;
+}
+
+.hm-count .counter-n input {
+  height: 40px;
+  font-size: 28px;
+}
+
+.hm-count .round-btn {
+  width: 48px;
+  height: 48px;
+}
+
+.sheet.count > .muted {
+  margin: -10px 0 4px;
+  text-align: center;
+}
+
+/* Сколько за день — в окне привычки. */
+
+.goal-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.goal-row input {
+  min-width: 0;
+}
+
+.goal-row input:first-child {
+  flex: 0 0 5.6em;
+  text-align: center;
+}
+
+.goal-unit {
+  flex: 1 1 0;
+}
+
+.goal-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.goal-step .stepper-n {
+  width: 3em;
+}
+
+.hm:disabled .num {
+  border-style: dotted;
+}
+
+.repeat.bare {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.stepper-n {
+  width: 34px;
+  text-align: center;
+}
+
+.updown {
+  display: inline-flex;
+}
+
+.updown .icon-btn:disabled {
+  opacity: 0.35;
+}
+
 /* ---------- «Когда-нибудь»: без даты и наборы ---------- */
 
 .datehead.shelves {
@@ -1611,6 +2545,231 @@
   .fline:is(.is-done, .is-dropped):hover .t {
     text-decoration: line-through;
   }
+}
+
+/* ---------- Фото ---------- */
+
+/* Снимок выше строки текста, поэтому стоит отдельно и не сдвигает её с линейки. Нажимают и чуть мимо: поля — часть кнопки. */
+.thumb {
+  position: absolute;
+  right: -3px;
+  top: calc((var(--step) - 44px) / 2);
+  width: 48px;
+  height: 44px;
+  padding: 3px;
+  border: 0;
+  background: none;
+}
+
+.tail:has(.thumb) {
+  min-height: 24px;
+  padding-right: 48px;
+}
+
+/* На компьютере справа ещё «⋯»: снимок стоит левее и под кнопку не заходит. */
+.app.wide .thumb {
+  right: 20px;
+}
+
+.app.wide .tail:has(.thumb) {
+  padding-right: 71px;
+}
+
+.tail:has(.dayto) .thumb {
+  right: 31px;
+}
+
+.tail:has(.dayto):has(.thumb) {
+  padding-right: 80px;
+}
+
+.thumb :is(img, .nopic) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.nopic {
+  display: grid;
+  place-items: center;
+  background: var(--inset);
+  color: var(--ink3);
+}
+
+.thumb .num {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--num-print, inherit);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.entry.take .txt::after {
+  content: '';
+  position: absolute;
+  inset: 2px -6px;
+  border: 2px dashed var(--ink);
+  border-radius: 10px;
+}
+
+.shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shot {
+  width: 92px;
+  height: 92px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+}
+
+.shot :is(img, .nopic) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shot .nopic {
+  display: grid;
+}
+
+.or {
+  align-self: center;
+}
+
+/* Просмотр: снимок на весь экран, фон тёмный в любой теме. */
+.screen .viewer.sheet-back {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  place-items: stretch;
+  gap: 0;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  outline: 0;
+  background: #0b0d0f;
+  color: #f1f0ec;
+}
+
+.viewer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 4px 8px 4px 18px;
+}
+
+.viewer header p {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.viewer header p span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer header .num {
+  flex: none;
+  color: #b9bdc0;
+}
+
+.viewer .icon-btn {
+  flex: none;
+  color: inherit;
+}
+
+.slides {
+  display: flex;
+  min-height: 0;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.slide {
+  flex: 0 0 100%;
+  display: grid;
+  min-width: 0;
+  overflow: auto;
+  scroll-snap-align: center;
+  scrollbar-width: none;
+}
+
+.slide > * {
+  margin: auto;
+}
+
+.slide img {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: zoom-in;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.slide.zoom img {
+  max-width: none;
+  cursor: zoom-out;
+}
+
+.slide:not(.zoom) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.viewer :is(.prev, .next) {
+  position: absolute;
+  top: calc(50% - 28px);
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(20, 24, 27, 0.62);
+}
+
+.viewer .prev {
+  left: 12px;
+}
+
+.viewer .next {
+  right: 12px;
+}
+
+.viewer :is(.prev, .next):disabled {
+  opacity: 0.3;
+}
+
+.viewer footer {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px 14px;
+}
+
+.viewer .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: #262c31;
+  color: #f1f0ec;
 }
 
 /* ---------- Ручка в руке и панель строки ---------- */
@@ -1955,14 +3114,15 @@
   min-height: 42px;
 }
 
-.linkchip {
+.linkchip,
+.iconchip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   max-width: 100%;
 }
 
-.linkchip svg {
+:is(.linkchip, .iconchip) svg {
   flex: none;
   color: var(--ink2);
 }
@@ -2294,8 +3454,27 @@
   text-underline-offset: 3px;
 }
 
+.screen .toast {
+  translate: 0 var(--lift, 0);
+}
+
+/* Две кнопки рядом с длинным текстом: не помещаются — встают под ним. */
+.toast.with-action {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .toast.with-action > span {
-  flex: 1;
+  flex: 1 1 9em;
+}
+
+.toast-acts {
+  display: flex;
+  gap: 12px;
+}
+
+.toast-acts:empty {
+  display: none;
 }
 
 .screen .toast {
@@ -2316,6 +3495,27 @@
 }
 
 /* ---------- Настройки ---------- */
+
+/* Копия с фото потяжелела: совет под разделом «Копии». */
+.heavy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+
+.heavy p {
+  flex: 1 1 210px;
+  margin: 0;
+}
+
+.heavy .btn {
+  flex: none;
+}
 
 .settings .label {
   margin-top: 8px;
@@ -2507,6 +3707,10 @@
 
   .app.phone .bottomnav button {
     min-height: 44px;
+  }
+
+  .app.phone .habits {
+    display: none;
   }
 
   .app.phone .bottomnav span {

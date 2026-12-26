@@ -8,9 +8,9 @@ import { HOUR, minText } from './gestures';
 
 const HALF = 30;
 /** На шкале — всё со временем, кроме следов и событий на несколько дней. */
-const timed = (list: Line[]) => list.filter((l) => l.time && !l.moved && !l.until);
+export const timed = (list: Line[]) => list.filter((l) => l.time && !l.moved && !l.until);
 /** Место времени на шкале, минут: ночные часы до начала дня (`start`) — после полуночи, в самом низу. */
-const at = (time: string, start: number) => toMin(time) + (toMin(time) < start * 60 ? 1440 : 0);
+export const at = (time: string, start: number) => toMin(time) + (toMin(time) < start * 60 ? 1440 : 0);
 
 /** Занятое время, минут: пересечения считаются один раз, заметки — нет. */
 export function busy(list: Line[], start: number): number {
@@ -28,9 +28,17 @@ export function busy(list: Line[], start: number): number {
 }
 export const busyText = (list: Line[], start: number) => (busy(list, start) ? `Занято ${span(busy(list, start))}` : 'Время свободно');
 
+/** С какого часа и по какой идёт шкала: часы выбраны в настройках, но раннее и позднее дело — и сам поздний час — её
+ * раздвигает. */
+export function hoursOf(list: Line[], chosen: [number, number] = [8, 22], start = 0, now: number | null = null): [number, number] {
+  const spans = [...list.map((l) => [at(l.time!, start), at(l.time!, start) + (l.dur ?? HALF)]), ...(now === null ? [] : [[now, now + HALF]])];
+  const from = Math.min(chosen[0], ...spans.map(([a]) => Math.floor(a / 60)));
+  return [from, Math.max(chosen[1], ...spans.map(([, b]) => Math.min(24 + start, Math.ceil(b / 60))))];
+}
+
 type Placed = { line: Line; a: number; b: number; lane: number; of: number };
 /** Пересекающиеся дела стоят рядом. */
-function lanes(list: Line[], start: number): Placed[] {
+export function lanes(list: Line[], start: number): Placed[] {
   const out: Placed[] = [];
   for (const line of [...list].sort((a, b) => at(a.time!, start) - at(b.time!, start))) {
     const a = at(line.time!, start);
@@ -52,11 +60,7 @@ export function Hours({ day }: { day: Day }) {
   const loose = all.filter((l) => !l.time && l.kind === 'task' && !l.state && !l.moved);
   const start = desk.now?.start ?? 0;
   const nowMin = desk.now && day === desk.today ? at(desk.now.time, start) : null;
-  // Часы шкалы выбраны в настройках, но раннее и позднее дело — и сам поздний час — её раздвигает.
-  const [first, last] = desk.now?.hours ?? [8, 22];
-  const spans = [...list.map((l) => [at(l.time!, start), at(l.time!, start) + (l.dur ?? HALF)]), ...(nowMin === null ? [] : [[nowMin, nowMin + HALF]])];
-  const from = Math.min(first, ...spans.map(([a]) => Math.floor(a / 60)));
-  const to = Math.max(last, ...spans.map(([, b]) => Math.min(24 + start, Math.ceil(b / 60))));
+  const [from, to] = hoursOf(list, desk.now?.hours, start, nowMin);
   const y = (min: number) => ((min - from * 60) / 60) * HOUR;
   const ready = !!page;
 

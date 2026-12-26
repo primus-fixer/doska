@@ -16,6 +16,8 @@
     <string name="doska_next_about">Ближайшее дело и через сколько оно</string>
     <string name="doska_week_label">Неделя</string>
     <string name="doska_week_about">Семь дней: сколько в каждом дел и события на несколько дней</string>
+    <string name="doska_habits_label">Привычки</string>
+    <string name="doska_habits_about">Сегодняшние привычки: отмечайте, не открывая «Доску»</string>
 
     <color name="doska_blank">#FFFDFDFB</color>
     <color name="doska_blank_ink">#FF4F5D68</color>

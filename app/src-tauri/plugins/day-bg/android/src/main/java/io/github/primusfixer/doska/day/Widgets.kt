@@ -1,5 +1,6 @@
 package io.github.primusfixer.doska.day
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -12,6 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import io.github.primusfixer.kit.bg.Bg
 import io.github.primusfixer.kit.bg.BgReceiver
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.floor
@@ -24,7 +26,7 @@ abstract class BoardWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = draw(context)
 
     private fun draw(context: Context) {
-        // После перезагрузки просят обновить все пять подряд: пока первый ещё ждёт очереди, остальные рисуются вместе с ним.
+        // После перезагрузки просят обновить все подряд: пока первый ещё ждёт очереди, остальные рисуются вместе с ним.
         if (waiting.getAndSet(true)) return
         BgReceiver.run(context, goAsync()) {
             waiting.set(false)
@@ -47,8 +49,10 @@ class NextWidget : BoardWidget()
 
 class WeekWidget : BoardWidget()
 
+class HabitsWidget : BoardWidget()
+
 /**
- * Пять виджетов «Доски». Всё написанное — картинками ([Painter]), нажатия — поверх них. Светлая и тёмная картинки лежат
+ * Шесть виджетов «Доски». Всё написанное — картинками ([Painter]), нажатия — поверх них. Светлая и тёмная картинки лежат
  * рядом: какую показать, решает сам главный экран, когда телефон меняет тему.
  */
 object Widgets {
@@ -59,6 +63,7 @@ object Widgets {
         "date" to DateWidget::class.java,
         "next" to NextWidget::class.java,
         "week" to WeekWidget::class.java,
+        "habits" to HabitsWidget::class.java,
     )
 
     private fun ids(context: Context, type: Class<out BoardWidget>): IntArray =
@@ -94,7 +99,7 @@ object Widgets {
         val usual = when (name) {
             "day" -> Pair(340f, 340f)
             "line" -> Pair(340f, 72f)
-            "week" -> Pair(340f, 126f)
+            "week", "habits" -> Pair(340f, 126f)
             else -> Pair(160f, 160f)
         }
         return Pair(if (w > 0) w.toFloat() else usual.first, if (h > 0) h.toFloat() else usual.second)
@@ -137,6 +142,7 @@ private class Page(private val context: Context, private val style: Style, priva
             "line" -> line()
             "date" -> date(glance)
             "next" -> next(glance)
+            "habits" -> habits(glance)
             else -> week(glance)
         }
     }
@@ -261,7 +267,75 @@ private class Page(private val context: Context, private val style: Style, priva
         v.image(R.id.doska_lanes, if (rows > 0 && lanes != null) paint.lanes(lanes, w - 16, rows.coerceAtMost(4)) else null)
     }
 
+    /**
+     * Клетки сегодняшних привычек — подряд, имена целиком, как внизу страницы. Нажали — отмечена или прибавился шаг; всё, что
+     * мимо, открывает сетку месяца. Не поместились — в конце «ещё 3».
+     */
+    private fun habits(g: JSONObject) {
+        val v = card(R.layout.doska_habits)
+        val open = Go.open(context, g.text("day"), "habits")
+        val sub = g.text("habits_sub")
+        val hidden = g.optBoolean("hidden")
+        v.setOnClickPendingIntent(R.id.doska_open, open)
+        v.setContentDescription(R.id.doska_open, "Привычки, $sub")
+        val cover = "${sub.replaceFirstChar { it.uppercase() }}. Текст скрыт PIN-кодом"
+        v.image(R.id.doska_hidden, if (hidden) paint.hidden(cover, w - EDGE) else null)
+        v.setContentDescription(R.id.doska_hidden, cover)
+
+        val tiles = g.optJSONArray("habits") ?: JSONArray()
+        val wide = w - 16
+        val room = h - 12
+        val most = max(1, floor(room / Painter.CELL).toInt())
+        val rows = ArrayList<ArrayList<Pair<Bitmap, Int>>>()
+        var left = 0f
+        var next = 0
+        while (next < tiles.length()) {
+            val art = paint.habit(tiles.getJSONObject(next), wide)
+            if (rows.isEmpty() || paint.dp(art.width) > left) {
+                if (rows.size == most) break
+                rows.add(ArrayList())
+                left = wide
+            }
+            rows.last().add(Pair(art, next++))
+            left -= paint.dp(art.width)
+        }
+        var more: Bitmap? = null
+        if (next < tiles.length()) {
+            val last = rows.last()
+            more = paint.others("ещё ${tiles.length() - next}")
+            while (last.size > 1 && paint.dp(more!!.width) > left) {
+                left += paint.dp(last.removeAt(last.size - 1).first.width)
+                more = paint.others("ещё ${tiles.length() - --next}")
+            }
+            // Одна клетка во всю ширину: она важнее, чем «ещё 4».
+            if (paint.dp(more!!.width) > left) more = null
+        }
+        // Осталась высота — сверху видно, сколько отмечено.
+        val head = !hidden && room - rows.size * Painter.CELL >= TITLE
+        v.image(R.id.doska_title, if (head) paint.head("Привычки", sub, wide) else null)
+        v.removeAllViews(R.id.doska_rows)
+        for ((i, list) in rows.withIndex()) {
+            val row = RemoteViews(context.packageName, R.layout.doska_habit_row)
+            row.removeAllViews(R.id.doska_tiles)
+            for ((art, at) in list) {
+                val habit = tiles.getJSONObject(at)
+                row.addView(R.id.doska_tiles, tile(art, habit.text("said"), Go.act(context, "habit", habit.text("id"))))
+            }
+            if (i == rows.size - 1 && more != null) row.addView(R.id.doska_tiles, tile(more, "ещё ${tiles.length() - next}", open))
+            v.addView(R.id.doska_rows, row)
+        }
+    }
+
+    private fun tile(art: Bitmap, said: String, go: PendingIntent): RemoteViews =
+        RemoteViews(context.packageName, R.layout.doska_habit).also {
+            it.image(R.id.doska_art, art)
+            it.setContentDescription(R.id.doska_tile, said)
+            it.setOnClickPendingIntent(R.id.doska_tile, go)
+        }
+
     private companion object {
+        /** «Привычки»: высота шапки. */
+        const val TITLE = 34f
         /** Высота шапки «Дня» и толщина рамы доски — как в разметке. */
         const val HEAD = 68f
         const val EDGE = 4f

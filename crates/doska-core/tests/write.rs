@@ -243,7 +243,7 @@ fn a_quick_line_says_where_it_went() {
     let dir = Tmp::new();
     let (mut st, c, mut colours) = (dir.store("a"), Clock::at(NOON, 0), Colours::default());
     let q = |text: &str| Quick { text: text.into(), guess: true, ..Quick::default() };
-    let mut put = |q: &Quick| add(&mut st, &c, &mut colours, q).unwrap();
+    let mut put = |q: &Quick| add(&mut st, &c, &mut colours, q, &[]).unwrap();
     assert_eq!(put(&q("завтра в 15 каток")).said, "Записано: завтра, 15:00");
     assert_eq!(put(&q("в 18 каток")).said, "Записано: сегодня, 18:00");
     // Цвет подсказали слова — об этом тоже сказано.
@@ -257,5 +257,33 @@ fn a_quick_line_says_where_it_went() {
     // Подсказку сняли — слова остались текстом; пустое не записывается.
     let r = read(&st, &c, &mut colours, &Quick { skip: vec!["завтра".into()], ..q("завтра ужин") }).unwrap();
     assert_eq!((r.text.as_str(), r.parts.len()), ("завтра ужин", 0));
-    assert!(add(&mut st, &c, &mut colours, &q("  ")).is_err());
+    assert!(add(&mut st, &c, &mut colours, &q("  "), &[]).is_err());
+}
+
+/// «Поделиться» снимком: со словами — дело, как обычно, без слов — заметка.
+#[test]
+fn a_shared_photo_becomes_a_note_or_a_line() {
+    use doska_core::photos::NewPhoto;
+    use doska_core::quick::{add, Quick};
+    let dir = Tmp::new();
+    let (mut st, c, mut colours) = (dir.store("a"), Clock::at(NOON, 0), Colours::default());
+    let shot = |n: u8| NewPhoto { id: format!("{n:08x}"), full: vec![0xFF, 0xD8, 0xFF, n], small: vec![0xFF, 0xD8, 0xFF, 0, n], w: 40, h: 30 };
+    let mut put = |text: &str, photos: &[NewPhoto]| add(&mut st, &c, &mut colours, &Quick { text: text.into(), guess: true, ..Quick::default() }, photos).unwrap();
+    assert_eq!(put("", &[shot(1), shot(2)]).said, "Записано: сегодня");
+    assert_eq!(put("завтра в 15 сверить щит", &[shot(3)]).said, "Записано: завтра, 15:00");
+    // Повтор: снимок — у первого дня.
+    put("каждый вторник обход", &[shot(4)]);
+    let of = |day: &str| page(&st, &c, day).lines().map(|l| (l.text.clone(), l.kind, l.photos.len())).collect::<Vec<_>>();
+    assert_eq!(of(DAY), [("Фото".to_string(), Kind::Note, 2)]);
+    assert_eq!(of("2026-12-25"), [("сверить щит".to_string(), Kind::Task, 1)]);
+    // Написали только день — заметка на тот день.
+    assert_eq!(add(&mut st, &c, &mut colours, &Quick { text: "послезавтра".into(), guess: true, ..Quick::default() }, &[shot(6)]).unwrap().said, "Записано: 26\u{a0}декабря");
+    let of = |day: &str| page(&st, &c, day).lines().map(|l| (l.text.clone(), l.kind, l.photos.len())).collect::<Vec<_>>();
+    assert_eq!(of("2026-12-26"), [("Фото".to_string(), Kind::Note, 1)]);
+    assert_eq!((of("2026-12-29"), of("2027-01-05")), (vec![("обход".to_string(), Kind::Task, 1)], vec![("обход".to_string(), Kind::Task, 0)]));
+    // Снимок не подошёл — не записано ничего.
+    let bad = NewPhoto { full: b"GIF89a".to_vec(), ..shot(5) };
+    let n = st.event_count().unwrap();
+    assert!(add(&mut st, &c, &mut colours, &Quick { text: "Лишнее".into(), ..Quick::default() }, &[bad]).is_err());
+    assert_eq!(st.event_count().unwrap(), n);
 }

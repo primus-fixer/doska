@@ -14,10 +14,10 @@ export type StrikeApi = {
   end: (ok: boolean) => void;
 };
 
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Случайные числа, одни и те же для одного номера. */
-function seeded(text: string): () => number {
+export function seeded(text: string): () => number {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return () => {
@@ -28,7 +28,7 @@ function seeded(text: string): () => number {
 }
 
 /** Чуть неровная линия от начала до конца строки; `wave` 0 — прямая. */
-function strokePath({ a, b, y }: TextLine, seed: string, wave: number): string {
+export function strokePath({ a, b, y }: TextLine, seed: string, wave: number): string {
   const r = seeded(seed);
   const from = a - (wave ? 3 + r() * 4 : 0);
   const to = b + (wave ? 3 + r() * 6 : 0);
@@ -52,14 +52,17 @@ export function textLines(el: HTMLElement): TextLine[] {
   const range = document.createRange();
   range.selectNodeContents(el);
   const box = host.getBoundingClientRect();
-  const mid = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-mid') || '0');
+  // Лист для печати на экране уменьшен, а координаты нужны его собственные.
+  const small = box.width / host.offsetWidth;
+  const k = small > 0 && Math.abs(small - 1) > 0.02 ? small : 1;
+  const mid = parseFloat(getComputedStyle(host).getPropertyValue('--page-mid') || '0');
   const shift = mid * parseFloat(getComputedStyle(el).fontSize);
   const out: TextLine[] = [];
   for (const q of range.getClientRects()) {
     if (q.width < 1) continue;
-    const a = q.left - box.left;
-    const b = Math.min(q.right - box.left, host.offsetWidth);
-    const y = (q.top + q.bottom) / 2 - box.top + shift;
+    const a = (q.left - box.left) / k;
+    const b = Math.min((q.right - box.left) / k, host.offsetWidth);
+    const y = ((q.top + q.bottom) / 2 - box.top) / k + shift;
     const last = out[out.length - 1];
     if (last && Math.abs(last.y - y) < 8) {
       last.a = Math.min(last.a, a);

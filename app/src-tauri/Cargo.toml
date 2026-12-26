@@ -18,16 +18,20 @@ tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
+# Снимки ходят между экраном и ядром текстом.
+base64 = "0.22"
 doska-core = { path = "../../crates/doska-core" }
-# Общий модуль kit 0.17.1 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
+# Общий модуль kit 0.18.0 (https://github.com/primus-fixer/kit): ключ базы в хранилище системы,
 # вход по PIN-коду, обмен по Wi-Fi, облако и резервные копии в приложении, значок в трее, обновления.
-kit-core = { git = "https://github.com/primus-fixer/kit", rev = "8b54fdbd72a7372cce3e87bc88df45d13c57c197" }
-kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "8b54fdbd72a7372cce3e87bc88df45d13c57c197" }
-kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "8b54fdbd72a7372cce3e87bc88df45d13c57c197", features = ["backup", "tray"] }
+kit-core = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330" }
+kit-secure = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330" }
+kit-tauri = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330", features = ["backup", "tray"] }
 # Обновления: новая версия из выпусков на GitHub — «Доступна версия X — Обновить».
-tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "8b54fdbd72a7372cce3e87bc88df45d13c57c197" }
+tauri-plugin-kit-update = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330" }
 # Код без окна на Android: приёмники в своём процессе зовут `nowindow::answer`.
-tauri-plugin-kit-bg = { git = "https://github.com/primus-fixer/kit", rev = "8b54fdbd72a7372cce3e87bc88df45d13c57c197" }
+tauri-plugin-kit-bg = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330" }
+# Печать, «Поделиться» и снимки HEIC на Android (на компьютере — пусто).
+tauri-plugin-kit-media = { git = "https://github.com/primus-fixer/kit", rev = "86896c8d85fb4c65233013473aeff62e01032330" }
 # Напоминания с кнопками, виджеты и быстрый ввод на Android (на компьютере — пусто).
 tauri-plugin-doska-day = { path = "plugins/day-bg" }
 # Облако: страница Яндекс ID, где создают пароль приложения, открывается в браузере.

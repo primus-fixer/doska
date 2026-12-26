@@ -4,7 +4,7 @@
 // Три движения одним пальцем не путаются так: черта начинается на тексте или значке, перелистывание — на пустом месте,
 // вертикальное движение — всегда прокрутка (её ведёт сам браузер: `touch-action: pan-y`).
 import { useEffect, type RefObject } from 'react';
-import type { Line } from '../api';
+import type { Kind, Line } from '../api';
 import * as book from '../book';
 import { add, toTime, type Day } from '../dates';
 import type { Desk, Over } from '../desk';
@@ -80,7 +80,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         const b = r.getBoundingClientRect();
         return b.top + b.height / 2 < y;
       }).length;
-      return { day: dayOf(rows), index, before: list[index]?.dataset.id ?? null };
+      return { day: dayOf(rows), index, before: list[index]?.dataset.id ?? null, part: rows.dataset.part as Kind | undefined };
     };
     /** Куда попадёт дело: час на шкале, место в списке или просто день (полоса дней, «Без дня», меню). */
     const aim = (x: number, y: number): Over | null => {
@@ -99,8 +99,9 @@ export function useGestures(ref: RefObject<HTMLElement | null>, live: RefObject<
         if (!drop) continue;
         return drop.classList.contains('rows') ? spot(drop, g.line, y) : { day: dayOf(drop), end: true };
       }
-      // Чуть выше списка — значит, на первое место.
-      const rows = document.elementFromPoint(x, y)?.closest('.leaf')?.querySelector<HTMLElement>('.rows');
+      // Чуть выше списка или на имя раздела — значит, на первое место.
+      const at = document.elementFromPoint(x, y);
+      const rows = (at?.closest('.part-head')?.nextElementSibling as HTMLElement | null | undefined) ?? at?.closest('.part, .leaf')?.querySelector<HTMLElement>('.rows');
       const above = rows ? rows.getBoundingClientRect().top - y : 0;
       return rows && above > 0 && above < 60 ? spot(rows, g.line, y) : null;
     };

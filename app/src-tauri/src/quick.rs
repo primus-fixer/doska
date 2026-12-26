@@ -159,7 +159,7 @@ pub fn quick_add(app: AppHandle, state: State<'_, AppState>, quick: Quick) -> Re
         let mut st = ring::raw(&state)?;
         let clock = ring::clock(&state, &st);
         let mut colours = state.colours.lock().unwrap_or_else(|e| e.into_inner());
-        quick::add(&mut st, &clock, &mut colours, &q)?
+        quick::add(&mut st, &clock, &mut colours, &q, &[])?
     };
     ring::changed(&app);
     Ok(added)

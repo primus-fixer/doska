@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -41,6 +42,8 @@ class Painter(private val context: Context, private val style: Style, val tones:
     private val bg = tones["bg"]
 
     fun px(dp: Float): Int = (dp * unit).roundToInt()
+
+    fun dp(px: Int): Float = px / unit
 
     /* ---------- Чем писать ---------- */
 
@@ -95,12 +98,17 @@ class Painter(private val context: Context, private val style: Style, val tones:
 
     /** Рисунок из стилей: `box` — его поле, `side` — сколько dp он займёт. */
     private fun Canvas.drawPath(data: String, x: Float, y: Float, side: Float, box: Float, paint: Paint) {
-        if (data.isEmpty()) return
+        if (data.isNotEmpty()) drawShape(shape(data), x, y, side, box, paint)
+    }
+
+    private fun shape(data: String): Path = paths.getOrPut(data) { PathParser.createPathFromPathData(data) }
+
+    private fun Canvas.drawShape(path: Path, x: Float, y: Float, side: Float, box: Float, paint: Paint) {
         save()
         translate(x * unit, y * unit)
         val k = side * unit / box
         scale(k, k)
-        drawPath(paths.getOrPut(data) { PathParser.createPathFromPathData(data) }, paint)
+        drawPath(path, paint)
         restore()
     }
 
@@ -222,6 +230,68 @@ class Painter(private val context: Context, private val style: Style, val tones:
                 drawPath(path, line(if (flat) tones["ink3"] else ink, style.stroke * unit))
                 restore()
             }
+        }
+    }
+
+    /** Клетка привычки с именем и одним числом рядом — не шире `w`. Сделана не вся — закрашена часть. */
+    fun habit(tile: JSONObject, w: Float): Bitmap {
+        val ink = tones.ink(tile.text("ink"))
+        val on = tile.optBoolean("on")
+        val part = tile.optDouble("part").toFloat()
+        val flat = hand.printed
+        val run = tile.optBoolean("run")
+        val extra = tile.text("extra")
+        val n = number(13f, 18.7f, tones["ink2"], 400)
+        val flame = if (run) 15f * frame else 0f
+        val tail = if (extra.isEmpty()) 0f else 5 + flame + width(extra, n)
+        val left = 6f
+        val text = left + BOXED + 5
+        val p = written(rowSize, if (flat) tones[if (on) "ink3" else "ink"] else if (on) mix(ink, bg, 0.83f) else ink)
+        val name = cut(tile.text("text"), p, w - text - tail - 4)
+        val length = width(name, p)
+        return picture(min(w, text + length + tail + 8), CELL) {
+            val top = (CELL - BOXED) / 2
+            val hatch = style.hatch(tile.text("id"))
+            if (style.level && on) {
+                drawPath(style.markPath("box"), left, top, BOXED, 28f, fill(ink))
+                drawPath(hatch, left, top, BOXED, 28f, line(bg, 2.4f))
+            } else {
+                if (style.level && part > 0) {
+                    // Как в мерном стакане: снизу — сколько сделано.
+                    val k = BOXED / 28
+                    box(left + 7 * k, top + (21 - 14 * part) * k, 14 * k, 14 * part * k, 2 * k, fade(ink, 0.5f))
+                } else if (part > 0 && hatch.isNotEmpty()) {
+                    val whole = shape(hatch)
+                    val some = if (part >= 1) whole else PathMeasure(whole, false).let { m -> Path().also { m.getSegment(0f, m.length * part, it, true) } }
+                    drawShape(some, left, top, BOXED, 28f, line(ink, style.mark))
+                }
+                drawPath(style.markPath("box"), left, top, BOXED, 28f, line(ink, style.mark))
+            }
+            write(name, text, base(p, 0f, CELL), p)
+            if (extra.isNotEmpty()) {
+                val at = text + length + 5
+                if (run) drawPath(FLAME, at, (CELL - 14 * frame) / 2, 14 * frame, 24f, line(tones["ink2"], 2f))
+                write(extra, at + flame, base(n, 0f, CELL), n)
+            }
+        }
+    }
+
+    /** «ещё 3» вместо клетки. */
+    fun others(text: String): Bitmap {
+        val p = label(14f, tones["ink2"])
+        return picture(6 + width(text, p) + 6, CELL) { write(text, 6f, base(p, 0f, CELL), p) }
+    }
+
+    /** Шапка «Привычек»: название и сколько отмечено — в одну строку. */
+    fun head(name: String, sub: String, w: Float): Bitmap {
+        val big = number(15f, 24f, tones["ink"])
+        val small = label(13f, tones["ink2"])
+        val from = 8 + width(name, big) + 8
+        val rest = cut(sub, small, w - from - 4)
+        return picture(min(w, from + width(rest, small) + 4), 34f) {
+            val y = base(big, 0f, 34f)
+            write(name, 8f, y, big)
+            write(rest, from, y, small)
         }
     }
 
@@ -453,6 +523,9 @@ class Painter(private val context: Context, private val style: Style, val tones:
         const val MARK = 34f
         const val LEFT = GUT + MARK
         const val PEN = 76f
+        /** Высота клетки привычки вместе с полями и сторона самой клетки. */
+        const val CELL = 46f
+        private const val BOXED = 26f
 
         private val faces = ConcurrentHashMap<String, Typeface>()
         private val paths = ConcurrentHashMap<String, Path>()
@@ -480,6 +553,7 @@ class Painter(private val context: Context, private val style: Style, val tones:
         private const val BOX = "M21 1.6C33 1 40 1.500 43.500 5 47 9 47 17 46.500 27 46 38 45 43 39 45.500 31 47.500 21 47 12 46.200 5 45 2 41 1.500 32 1 22 1 12 4 7 8 2.500 14 2 21 1.600z"
         private const val CHALK = "M5.5 2.2h76a3 3 0 0 1 3 3v5.6a3 3 0 0 1-3 3h-74C3 13.8 2 11.6 2.6 9.4L4 4.2a2.6 2.6 0 0 1 1.5-2z"
         private const val PLUS = "M5 12h14M12 5v14"
+        private const val FLAME = "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"
         private const val LOCK = "M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"
         private const val STAR = "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"
     }

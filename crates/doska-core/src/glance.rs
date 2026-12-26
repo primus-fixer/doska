@@ -5,7 +5,8 @@
 
 use crate::book::{Book, Dot, Line};
 use crate::clock::{add_days, days_between};
-use crate::records::{Ink, Kind, State};
+use crate::habits::View;
+use crate::records::{Ink, Kind, Often, State};
 use crate::words::{clock as hours, day_month, plural, span, weekday, MONTH_NAMES, SHORT, WEEKDAYS};
 use crate::Res;
 use jiff::civil::Date;
@@ -33,6 +34,9 @@ pub struct Glance {
     pub next: Option<Next>,
     pub week: Vec<Cell>,
     pub lanes: Vec<Lane>,
+    pub habits: Vec<Tile>,
+    /// «отмечено 3 из 5» — рядом с названием виджета, а с PIN-кодом и вместо клеток.
+    pub habits_sub: String,
     /// Когда это устареет, секунды Unix: подойдёт время дела или наступит новый день.
     pub until: i64,
 }
@@ -85,12 +89,30 @@ pub struct Lane {
     pub to: u8,
 }
 
+/// Клетка виджета «Привычки».
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tile {
+    pub id: String,
+    pub text: String,
+    pub ink: Ink,
+    pub on: bool,
+    /// Какая часть клетки закрашена, 0–1.
+    pub part: f32,
+    /// Одно число рядом: «3/8» — сделано за день, «2/4» — раз за неделю, «7» — серия.
+    pub extra: String,
+    /// Число — серия: перед ним огонёк.
+    pub run: bool,
+    /// Для чтения вслух: «Вода, 3 из 8 стаканов».
+    pub said: String,
+}
+
 /// Больше строк на экране телефона не бывает.
 const MAX_ROWS: usize = 40;
 const MAX_DOTS: usize = 6;
 
-/// Собирает всё для виджетов. `keep` — порядок строк, который уже на экране: отмеченное в виджете дело стоит, где стояло, пока
-/// виджет не обновится сам. `placed` — какие виджеты стоят (`day`, `next` и другие): по ним считается, когда обновить.
+/// Собирает всё для виджетов. `keep` — порядок строк и привычек, который уже на экране: отмеченное в виджете стоит, где стояло, пока
+/// виджет не обновится сам. `placed` — какие виджеты стоят (`day`, `next`, `habits` и другие): по ним считается, когда
+/// обновить, а привычки без своего виджета и не читаются.
 /// Возвращает и порядок — его помнят до следующей отметки.
 pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[String]) -> Res<(Glance, Vec<String>)> {
     let c = book.clock;
@@ -115,7 +137,7 @@ pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[Stri
         Some(_) => lines.sort_by_key(|l| spot(l).unwrap_or(usize::MAX)),
         None => lines.sort_by_key(|l| over(l)),
     }
-    let order: Vec<String> = lines.iter().map(|l| l.id.clone()).collect();
+    let mut order: Vec<String> = lines.iter().map(|l| l.id.clone()).collect();
     let rows = lines.iter().take(if hidden { 0 } else { MAX_ROWS }).map(|l| row(l, l.kind == Kind::Task && l.state.is_none() && past(l), today)).collect();
 
     let ahead = page.lines().filter(|l| l.moved.is_none() && l.state.is_none() && l.kind != Kind::Note);
@@ -156,6 +178,15 @@ pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[Stri
         })
         .collect();
 
+    let mut habits: Vec<View> = if stands("habits") { book.habits_of(today)?.into_iter().filter(|h| h.due(today)).collect() } else { Vec::new() };
+    let marked = habits.iter().filter(|h| h.is_done(today)).count();
+    // Все не помещаются — первыми те, что ещё не отмечены.
+    match keep {
+        Some(k) => habits.sort_by_key(|h| k.iter().position(|id| *id == h.id).unwrap_or(usize::MAX)),
+        None => habits.sort_by_key(|h| h.is_done(today)),
+    }
+    order.extend(habits.iter().map(|h| h.id.clone()));
+
     let name = WEEKDAYS[weekday(today) as usize - 1];
     let out = Glance {
         hidden,
@@ -179,9 +210,26 @@ pub fn glance(book: &Book, hidden: bool, keep: Option<&[String]>, placed: &[Stri
         next: next.zip(wait).map(|(l, w)| Next { time: l.time.map(hours).unwrap_or_default(), text: if hidden { String::new() } else { l.text.clone() }, ink: l.ink, wait: wait_for(w) }),
         week,
         lanes,
+        habits_sub: if habits.is_empty() { "привычек на сегодня нет".into() } else { format!("отмечено {marked} из {}", habits.len()) },
+        habits: habits.iter().filter(|_| !hidden).map(|h| tile(h, today)).collect(),
         until: c.now.as_second() + soon.max(1),
     };
     Ok((out, order))
+}
+
+fn tile(h: &View, today: Date) -> Tile {
+    let (n, of) = h.amount(today);
+    let on = h.is_done(today);
+    let run = h.goal.is_none() && !matches!(h.often, Often::Times { .. }) && h.run.now > 1;
+    let extra = match &h.often {
+        _ if h.goal.is_some() => format!("{n}/{of}"),
+        Often::Times { times } => format!("{}/{times}", h.done.len()),
+        _ if run => h.run.now.to_string(),
+        _ => String::new(),
+    };
+    let state = h.amount_text(today).unwrap_or_else(|| if on { "сделано" } else { "не отмечено" }.into());
+    let said = [Some(h.text.clone()), Some(state), h.run_text()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    Tile { id: h.id.clone(), text: h.text.clone(), ink: h.ink, on, part: if on { 1.0 } else { (n as f32 / of as f32).clamp(0.0, 1.0) }, extra, run, said }
 }
 
 fn row(l: &Line, late: bool, today: Date) -> Row {

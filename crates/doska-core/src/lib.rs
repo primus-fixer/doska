@@ -9,7 +9,8 @@
 //! Страница дня: записи — [`records`], чтение — [`book`], правки и «Вернуть» — [`edit`], место строки — [`order`],
 //! часы и пояса — [`clock`], правила повторов — [`repeat`], разбор строки — [`parse`], цвет по словам — [`ink`], метки —
 //! [`tags`], даты словами — [`words`], наборы — [`sets`], поиск — [`find`], напоминания — [`remind`], виджеты телефона —
-//! [`glance`], быстрый ввод — [`quick`], коннектор Claude — [`mcp`], а что он делал — [`journal`].
+//! [`glance`], быстрый ввод — [`quick`], привычки — [`habits`], фото — [`photos`], коннектор Claude — [`mcp`], а что он
+//! делал — [`journal`].
 
 use std::path::Path;
 
@@ -18,11 +19,13 @@ pub mod clock;
 pub mod edit;
 pub mod find;
 pub mod glance;
+pub mod habits;
 pub mod ink;
 pub mod journal;
 pub mod mcp;
 pub mod order;
 pub mod parse;
+pub mod photos;
 pub mod quick;
 pub mod records;
 pub mod remind;
@@ -47,8 +50,8 @@ pub const NAMES: kit_core::AppNames = kit_core::AppNames { id: "doska", name: "�
 /// Версия — уходит другим устройствам при обмене.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Вложения записей. Пока их нет; появятся — их тип, предел и поля со ссылками задаются здесь.
-pub static BLOBS: kit_core::store::Blobs = kit_core::store::NO_BLOBS;
+/// Вложения записей — снимки: JPEG целиком и маленький, оба названы в записи о фото.
+pub static BLOBS: kit_core::store::Blobs = kit_core::store::Blobs { max: photos::MAX_BYTES, check: photos::fits, refs: &["photo/$.photo", "photo/$.small"] };
 
 /// Обмен записями между устройствами: версия; больших файлов кусками нет.
 pub const PROFILE: kit_core::sync::Profile = kit_core::sync::Profile { version: APP_VERSION, files_flag: false, old_peer: "", chunked_since: None };
@@ -70,10 +73,6 @@ pub const LAN: kit_core::lan::Lan = kit_core::lan::Lan {
     qr_version: 1,
 };
 
-fn no_blob(_mime: &str, _data: &[u8]) -> bool {
-    false
-}
-
 /// Облако: файл ключа, метка файлов и расширения.
 pub static CLOUD: kit_core::cloud::Format = kit_core::cloud::Format {
     names: NAMES,
@@ -82,7 +81,7 @@ pub static CLOUD: kit_core::cloud::Format = kit_core::cloud::Format {
     events_ext: ".dev",
     // Номера событий в базе — i64.
     max_seq: i64::MAX as u64,
-    blobs: kit_core::cloud::Blobs { ext: ".dbl", max_file: 1024, what: "вложение", this: "это вложение", of: "вложения", feminine: false, check: no_blob },
+    blobs: kit_core::cloud::Blobs { ext: ".dbl", max_file: photos::MAX_BYTES + 64 * 1024, what: "снимок", this: "этот снимок", of: "снимка", feminine: false, check: photos::fits },
     files: None,
 };
 

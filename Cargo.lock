@@ -973,8 +973,9 @@ dependencies = [
 
 [[package]]
 name = "doska-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "base64 0.22.1",
  "doska-core",
  "getrandom 0.3.4",
  "kit-core",
@@ -991,6 +992,7 @@ dependencies = [
  "tauri-plugin-doska-day",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-kit-bg",
+ "tauri-plugin-kit-media",
  "tauri-plugin-kit-update",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
@@ -1000,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "doska-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "jiff",
@@ -2273,8 +2275,8 @@ dependencies = [
 
 [[package]]
 name = "kit-cloud"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "base64 0.22.1",
  "kit-core",
@@ -2285,8 +2287,8 @@ dependencies = [
 
 [[package]]
 name = "kit-core"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2306,8 +2308,8 @@ dependencies = [
 
 [[package]]
 name = "kit-secure"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -2318,8 +2320,8 @@ dependencies = [
 
 [[package]]
 name = "kit-tauri"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4352,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-doska-day"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4401,8 +4403,8 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-kit-bg"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -4413,9 +4415,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-kit-media"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "tauri-plugin-kit-update"
-version = "0.17.1"
-source = "git+https://github.com/primus-fixer/kit?rev=8b54fdbd72a7372cce3e87bc88df45d13c57c197#8b54fdbd72a7372cce3e87bc88df45d13c57c197"
+version = "0.18.0"
+source = "git+https://github.com/primus-fixer/kit?rev=86896c8d85fb4c65233013473aeff62e01032330#86896c8d85fb4c65233013473aeff62e01032330"
 dependencies = [
  "semver",
  "serde",

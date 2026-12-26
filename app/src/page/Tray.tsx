@@ -140,7 +140,7 @@ export function Tray() {
         </div>
       )}
       {line && pane === 'kind' && (
-        <div className="times" role="group" aria-label="Вид строки">
+        <div className="times kinds" role="group" aria-label="Вид строки">
           {KINDS.map(([k, l]) => (
             <button key={k} type="button" className={`chip${line.kind === k ? ' sel' : ''}`} aria-pressed={line.kind === k} onClick={() => kind(k)}>
               {l}
@@ -153,7 +153,9 @@ export function Tray() {
         {line ? (
           <div className="tools">
             {desk.wide ? (
-              <Seg small label="Вид строки" value={line.kind} options={KINDS} onChange={kind} />
+              <div className="kinds">
+                <Seg small label="Вид строки" value={line.kind} options={KINDS} onChange={kind} />
+              </div>
             ) : (
               tool(line.kind, `Вид строки: ${KINDS.find(([k]) => k === line.kind)![1].toLowerCase()}`, () => setPane(pane === 'kind' ? null : 'kind'))
             )}

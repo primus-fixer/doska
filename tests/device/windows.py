@@ -1,4 +1,4 @@
-"""«Доска» на настоящей Windows: установка, уведомления с кнопками, работа без окна, окошко быстрого ввода, удаление.
+"""«Доска» на настоящей Windows: установка, уведомления с кнопками, фото и печать, работа без окна, быстрый ввод, удаление.
 
     python tests/device/windows.py doska-setup.exe
 
@@ -23,7 +23,7 @@ from ctypes import wintypes
 import comtypes
 import comtypes.client
 from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
-from PIL import ImageGrab
+from PIL import Image, ImageDraw, ImageGrab
 from playwright.sync_api import sync_playwright
 
 APP_ID = "io.github.primusfixer.doska"
@@ -186,7 +186,7 @@ def bigger(width, height):
     time.sleep(2)
 
 
-KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "t": 0x54, "w": 0x57, "z": 0x5A, "/": 0xBF}
+KEYS = {"ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "d": 0x44, "p": 0x50, "t": 0x54, "v": 0x56, "w": 0x57, "z": 0x5A, "/": 0xBF}
 
 
 def press(*names):
@@ -498,6 +498,10 @@ def main(setup):
     activate(clsid, f"tomorrow|{id_}|{app.today()}")
     check("«Завтра» переносит", until(lambda: app.line(id_)["day"] == tomorrow, 8), app.line(id_))
 
+    habits(app, clsid)
+    photos(app)
+    paper(app)
+
     step("Без окна")
     app.main.locator(".titlebar button, .tb-btn").last.click()
     check("закрытое окно прячется, «Доска» работает", until(lambda: not visible("Доска"), 5) and running(), window("Доска"))
@@ -554,6 +558,187 @@ def main(setup):
     print(f"  ответ — через {time.time() - began:.1f} с")
     app.kill()
     uninstall(app)
+
+
+def habits(app, clsid):
+    step("Привычки")
+    water, at, today = os.urandom(8).hex(), soon(), app.today()
+    app.call("habit_save", id=water, habit={"text": "Вода", "often": {"days": [1, 2, 3, 4, 5, 6, 7]}, "goal": {"n": 8, "unit": "стаканов", "step": 1}, "remind": at}, session=None)
+    app.call("habit_mark", id=water, day=today, amount={"n": 3}, session=None)
+    amount = lambda: next((c["n"] for h in app.call("habits", **{"from": today, "to": today}) for c in h["counts"] if c["day"] == today), 0)  # noqa: E731
+    tag = f"habit:{water}"
+    rung = until(lambda: toasts().get(tag), 90, 1)
+    check("напоминание о привычке — сколько уже сделано", rung and words(rung) == ["Вода", "3 из 8 стаканов"], rung)
+    time.sleep(1)
+    shot("04-привычка")
+    activate(clsid, f"more|{tag}|{today}")
+    check("кнопка «+1» прибавляет", until(lambda: amount() == 4, 8), amount())
+    said = until(lambda: (t := toasts().get("said")) and "4 из 8" in " ".join(words(t)) and words(t), 6)
+    check("сказано, сколько стало", said, toasts().get("said"))
+    page = lambda: app.main.locator(".habits").inner_text()  # noqa: E731
+    app.main.locator(".navitem", has_text="Сегодня").click()
+    check("и на странице тоже", until(lambda: "4/8" in page(), 6), page())
+    app.main.locator(".habit", has_text="Вода").click(button="right")
+    check("правая кнопка — точное число", until(lambda: app.main.locator(".counter-n input").input_value() == "4", 5))
+    press("esc")
+    app.call("habit_remove", id=water)
+
+
+def photos(app):
+    step("Фото")
+    page, today = app.main, app.today()
+    id_ = app.write("Сверить шкаф №3")
+    # Записано мимо экрана — пусть перечитает.
+    page.reload()
+    page.wait_for_selector(".datehead", timeout=30000)
+    folder = os.path.join(TEMP, "снимки")
+    os.makedirs(folder, exist_ok=True)
+
+    def sample(name, size, colour):
+        im = Image.new("RGB", size, colour)
+        ImageDraw.Draw(im).line([(0, 0), size], fill="#EEE7D8", width=40)
+        im.save(os.path.join(folder, name), quality=92)
+        return os.path.join(folder, name)
+
+    files = [sample("shkaf.jpg", (4000, 3000), "#7A8F6A"), sample("shchit.png", (900, 1200), "#8A6F5A"), sample("list.jpg", (1600, 900), "#5A6F8A")]
+    sizes = lambda: [(p["w"], p["h"]) for p in app.line(id_)["photos"]]  # noqa: E731
+    row = page.locator(".entry", has_text="Сверить шкаф")
+    until(lambda: row.count() == 1, 6)
+    row.hover()
+    row.locator(".dots-btn").click()
+    with page.expect_file_chooser() as chooser:
+        page.locator(".sheet .iconchip", has_text="Выбрать файл").click()
+    chooser.value.set_files(files[0])
+    check("выбранный файл прикреплён и уменьшен", until(lambda: sizes() == [(1600, 1200)], 12), sizes())
+    script = f"Add-Type -AssemblyName System.Windows.Forms,System.Drawing; [Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile('{files[1]}'))"
+    subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True)
+    user32.SetForegroundWindow(window("Доска")[0])
+    time.sleep(0.5)
+    press("ctrl", "v")
+    check("снимок из буфера — Ctrl+V", until(lambda: sizes() == [(1600, 1200), (900, 1200)], 12), (sizes(), window("Доска")))
+    page.locator(".sheet .btn.primary").click()
+    until(lambda: page.locator(".sheet").count() == 0, 4)
+    dragged = drag(files[2], row)
+    check("файл перетащен из Проводника на строку", dragged and until(lambda: len(sizes()) == 3, 10), (dragged, sizes()))
+    shot("04-фото")
+    row.locator(".thumb").click()
+    until(lambda: page.locator(".viewer img").count(), 6)
+    time.sleep(1)
+    shot("04-просмотр")
+    page.locator(".viewer footer .btn", has_text="Сохранить").click()
+    saved = os.path.join(os.environ["USERPROFILE"], "Downloads", "Сверить шкаф №3 1.jpg")
+    check("сохранён в «Загрузки» под именем дела", until(lambda: os.path.getsize(saved) > 1000, 8), os.listdir(os.path.dirname(saved)))
+    time.sleep(1.5)
+    shot("04-загрузки")
+    user32.SetForegroundWindow(window("Доска")[0])
+    page.locator(".viewer [aria-label='Закрыть']").click()
+    app.call("line_remove", id=id_, next=False)
+
+
+def drag(path, row):
+    """Тащит файл мышью из окна Проводника на строку — как человек."""
+    import uiautomation as ui
+
+    def to(x, y):
+        user32.SetCursorPos(int(x), int(y))
+        time.sleep(0.05)
+
+    try:
+        subprocess.run(["explorer.exe", "/select,", path])
+        name = os.path.basename(path)
+        item = ui.GetRootControl().ListItemControl(searchDepth=14, RegexName=f"{os.path.splitext(name)[0]}.*")
+        if not item.Exists(10, 0.5):
+            print("  файла в Проводнике не видно")
+            return False
+        explorer = item.GetTopLevelControl()
+        # Проводник — сбоку, чтобы строка была видна.
+        user32.SetWindowPos(explorer.NativeWindowHandle, 0, 0, 0, 620, 700, 0x40)
+        time.sleep(1)
+        a = item.BoundingRectangle
+        h = window("Доска")[0]
+        user32.SetWindowPos(h, 0, 640, 0, 1240, 1000, 0x40)
+        time.sleep(1)
+        corner = wintypes.POINT(0, 0)
+        user32.ClientToScreen(h, ctypes.byref(corner))
+        b, k = row.bounding_box(), row.page.evaluate("devicePixelRatio")
+        end = corner.x + (b["x"] + b["width"] / 2) * k, corner.y + (b["y"] + b["height"] / 2) * k
+        begin = (a.left + a.right) / 2, (a.top + a.bottom) / 2
+        print("  тащу", name, begin, "→", end)
+        to(*begin)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        time.sleep(0.4)
+        for i in range(1, 31):
+            to(*(p + (q - p) * i / 30 for p, q in zip(begin, end)))
+        time.sleep(0.6)
+        shot("04-тащу")
+        user32.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(1)
+        explorer.GetWindowPattern().Close()
+        return True
+    except Exception as e:  # noqa: BLE001 — Проводник сервера может вести себя иначе
+        print("  перетащить не вышло:", e)
+        user32.mouse_event(4, 0, 0, 0, 0)
+        return False
+
+
+def paper(app):
+    step("Печать")
+    page = app.main
+    user32.SetForegroundWindow(window("Доска")[0])
+    press("ctrl", "p")
+    check("Ctrl+P — лист дня", until(lambda: page.locator(".print-view .pp").count(), 6))
+    time.sleep(1)
+    shot("04-печать")
+    cdp = page.context.new_cdp_session(page)
+
+    def pdf(name):
+        import base64
+
+        import fitz
+
+        got = cdp.send("Page.printToPDF", {"preferCSSPageSize": True, "printBackground": True})
+        doc = fitz.open(stream=base64.b64decode(got["data"]), filetype="pdf")
+        doc[0].get_pixmap(dpi=80).save(os.path.join(SHOTS, f"04-лист-{name}.png"))
+        return len(doc), [round(x / 72 * 25.4) for x in doc[0].rect[2:]], doc[0].get_text().replace("\xa0", " ")
+
+    try:
+        n, size, text = pdf("день")
+        check("день: одна страница A4, дела на месте", (n, size) == (1, [210, 297]) and "каток" in text, (n, size, text[:200]))
+        for name in ("Неделя", "A5", "Чёрно-белая"):
+            page.locator(".sheet.print .seg button", has_text=name).click()
+        time.sleep(1)
+        n, size, text = pdf("неделя")
+        check("неделя: одна страница A5 на боку", (n, size) == (1, [210, 148]), (n, size))
+    except Exception as e:  # noqa: BLE001 — не всякая сборка WebView2 печатает по просьбе отладки
+        check("лист печатается в PDF", False, e)
+    # Окно печати держит страницу, пока его не закроют: нажимаем настоящей мышью, а не через отладку.
+    b, k, corner = page.locator(".sheet.print .btn.primary").bounding_box(), page.evaluate("devicePixelRatio"), wintypes.POINT(0, 0)
+    user32.ClientToScreen(window("Доска")[0], ctypes.byref(corner))
+    user32.SetCursorPos(int(corner.x + (b["x"] + b["width"] / 2) * k), int(corner.y + (b["y"] + b["height"] / 2) * k))
+    user32.mouse_event(2, 0, 0, 0, 0)
+    user32.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(6)
+    shot("04-окно-печати")
+    check("открылось окно печати", printing(), "")
+    press("esc")
+    time.sleep(1.5)
+    check("закрыли — страница на месте", until(lambda: page.locator(".sheet.print").count() == 1, 8))
+    press("esc")
+    press("t")
+
+
+def printing():
+    """Окно печати WebView2: в нём выбирают принтер."""
+    import uiautomation as ui
+
+    h = window("Доска")[0]
+    root = ui.ControlFromHandle(h)
+    names = []
+    for c, _ in ui.WalkControl(root, maxDepth=18):
+        if c.Name:
+            names.append(c.Name)
+    print("  в окне:", names[:40])
+    return any(re.search(r"\bprinter\b|принтер|print preview|pages? per sheet|colou?r mode", n, re.I) for n in names)
 
 
 def claude(app, tool, **args):

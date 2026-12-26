@@ -1,0 +1,926 @@
+/* Лист для печати: размеры — в миллиметрах, линейки и заливки — настоящими линиями и фоном, который принтер не выкинет. */
+
+.pp {
+  position: relative;
+  box-sizing: border-box;
+  height: var(--tall);
+  overflow: hidden;
+  background: #fff;
+  color: var(--pp-ink);
+  /* Крупный шрифт телефона увеличивает и буквы, и междустрочие, а бумага — нет: делим обратно. */
+  --z: var(--page-z, 1);
+  --lz: var(--page-lz, 1);
+  font-family: 'Golos Text', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: calc(3mm / var(--z));
+  font-weight: 400;
+  line-height: 1.4;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  --own: var(--pp-own);
+  --work: var(--pp-work);
+  --bg: #fff;
+}
+
+.pp :is(.own, .pl, .pp-blk, .pw-ribbon) {
+  --ink-of: var(--pp-own);
+}
+
+.pp .work {
+  --ink-of: var(--pp-work);
+}
+
+/* Меряется в стороне: сколько линеек займёт каждая строка. */
+.pp-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  height: auto;
+  visibility: hidden;
+}
+
+.pp-rules {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Тоньше точки экрана браузер линию не рисует — утончаем сжатием. */
+.pp-rules i,
+.pp-hr::before,
+.pw-notes i::after {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 0.2mm solid var(--pp-rule);
+  transform: scaleY(var(--pp-hair, 1));
+}
+
+.pp-hr::before,
+.pw-notes i::after {
+  content: '';
+}
+
+.pp-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 0.25mm solid var(--pp-margin);
+}
+
+.pp .pt {
+  overflow-wrap: anywhere;
+}
+
+/* Верх дня. */
+
+.pp-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr 1fr;
+  align-items: end;
+  column-gap: 3.4mm;
+  padding-bottom: 4.4mm;
+}
+
+.pp-n {
+  grid-row: 1 / 3;
+  align-self: center;
+  font-size: calc(var(--ps) * 1.86 / var(--z));
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.off .pp-n {
+  color: var(--pp-red);
+}
+
+.pp-m {
+  font-size: calc(var(--ps) * 0.68 / var(--z));
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.pp-w {
+  grid-area: 2 / 2;
+  align-self: start;
+  color: var(--pp-ink2);
+  font-size: calc(var(--ps) * 0.48 / var(--z));
+  line-height: 1.4;
+}
+
+.pp-sum {
+  grid-area: 2 / 3;
+  place-self: start end;
+  color: var(--pp-ink2);
+  font-size: calc(var(--ps) * 0.42 / var(--z));
+  line-height: 1.6;
+}
+
+.pp-body {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+}
+
+.pp-list {
+  position: relative;
+}
+
+.pp-body > .pp-list {
+  height: 100%;
+}
+
+/* Строка: часы, знак, текст, справа — остальное; под ней подпункты, заметка и снимки. */
+
+.pl {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--gut) var(--mark) minmax(0, 1fr) auto;
+  align-items: first baseline;
+  color: var(--ink-of);
+}
+
+.pl-time {
+  padding-right: 2.2mm;
+  color: var(--pp-ink2);
+  font-size: calc(var(--ps) * 0.38 / var(--z));
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pl-time svg {
+  width: calc(var(--ps) * 0.46);
+  height: calc(var(--ps) * 0.46);
+  vertical-align: -10%;
+  color: var(--pp-red);
+}
+
+.pp-mark {
+  align-self: start;
+  width: calc(var(--ps) * 0.66);
+  height: calc(var(--ps) * 0.66);
+  margin-top: calc(var(--ps) * 0.17);
+  overflow: visible;
+  fill: none;
+  stroke: var(--ink-of);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pl-txt {
+  position: relative;
+  min-width: 0;
+  font-family: var(--pp-font);
+  font-size: calc(var(--pp-size) / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(var(--ps) / var(--lz));
+}
+
+.pl-top > .pl-txt .pt > span {
+  padding: 0 0.12em;
+  margin: 0 -0.12em;
+  background: linear-gradient(transparent 26%, var(--pp-glow) 26% 76%, transparent 76%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.pl-n > .pl-txt .pt {
+  color: color-mix(in srgb, var(--ink-of) 92%, #fff);
+}
+
+:is(.pl-done, .pl-gone) > .pl-txt .pt {
+  color: color-mix(in srgb, var(--ink-of) 80%, #fff);
+}
+
+.pp-strike {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--ink-of);
+  stroke-width: calc(var(--ps) * 0.045);
+  stroke-linecap: round;
+}
+
+.pl-tail {
+  padding-left: 2mm;
+  color: var(--pp-ink2);
+  font-size: calc(var(--ps) * 0.36 / var(--z));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pl-sub,
+.pl-note,
+.pl-photos {
+  grid-column: 3 / 5;
+}
+
+.pl-sub {
+  display: grid;
+  grid-template-columns: calc(var(--ps) * 0.78) minmax(0, 1fr);
+}
+
+.pl-sub .pp-mark {
+  width: calc(var(--ps) * 0.52);
+  height: calc(var(--ps) * 0.52);
+  margin-top: calc(var(--ps) * 0.25);
+}
+
+.pl-sub .pl-txt {
+  font-size: calc(var(--pp-size) * 0.92 / var(--z));
+}
+
+.pl-note {
+  margin: 0;
+  color: color-mix(in srgb, var(--ink-of) 88%, #fff);
+  font-family: var(--pp-font);
+  font-size: calc(var(--pp-size) * 0.88 / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(var(--ps) / var(--lz));
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.pl-photos {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 2mm;
+}
+
+.pl-photos > span {
+  flex: none;
+  max-width: 100%;
+  height: calc(var(--ps) * 4 - 2mm);
+  margin: 1.6mm 0 0.4mm;
+}
+
+.pl-photos :is(img, .nopic) {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.6mm;
+}
+
+/* Привычки внизу дня — на последних линейках. */
+
+.pp-habits {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 5mm;
+  background: #fff;
+}
+
+.pp-measure .pp-habits {
+  position: static;
+}
+
+.pp-body > .pp-habits::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 0.25mm solid var(--pp-cell);
+}
+
+.pp-habits > span {
+  display: flex;
+  align-items: center;
+  gap: 1.2mm;
+  height: var(--ps);
+  color: var(--ink-of);
+  font-family: var(--pp-font);
+  font-size: calc(var(--pp-size) * 0.94 / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(var(--ps) / var(--lz));
+  white-space: nowrap;
+}
+
+.pp .box {
+  width: calc(var(--ps) * 0.62);
+  height: calc(var(--ps) * 0.62);
+  stroke-width: 1.7;
+}
+
+/* Где считают — клетка на каждое нажатие, рядом — сколько всего. */
+.pp-ticks {
+  display: flex;
+  gap: 0.3mm;
+}
+
+.pp-ticks .box {
+  width: calc(var(--ps) * 0.5);
+  height: calc(var(--ps) * 0.5);
+}
+
+:is(.pp-habits, .pw-habits) small {
+  margin-left: 0.4em;
+  color: var(--pp-ink2);
+  font-family: 'Golos Text', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: calc(var(--ps) * 0.36 / var(--z));
+  font-weight: 400;
+}
+
+.pp-habits small {
+  margin-left: 0;
+}
+
+.pw-habits small {
+  font-size: calc(var(--hs) * 0.44 / var(--z));
+}
+
+/* Разделы внизу листа: события и заметки. */
+
+.pp-low {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+}
+
+.pp-low::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 0.25mm solid var(--pp-cell);
+}
+
+.pp-title {
+  display: block;
+  height: var(--ps);
+  font-family: var(--display);
+  font-size: calc(var(--ps) * 0.46 / var(--z));
+  font-weight: 500;
+  line-height: calc(var(--ps) * 1.16 / var(--lz));
+  color: var(--pp-ink);
+}
+
+/* Шкала дня. */
+
+.pp-hours {
+  position: relative;
+}
+
+.pp-hr {
+  position: absolute;
+  left: 11mm;
+  right: 0;
+  font-style: normal;
+}
+
+.pp-hr span {
+  position: absolute;
+  right: 100%;
+  top: -2mm;
+  padding-right: 1.8mm;
+  color: var(--pp-ink2);
+  font-size: calc(2.7mm / var(--z));
+  line-height: calc(4mm / var(--lz));
+}
+
+.pp-blk {
+  position: absolute;
+  left: calc(12mm + (100% - 12mm) * var(--lane) / var(--of));
+  width: calc((100% - 12mm) / var(--of) - 0.6mm);
+  overflow: hidden;
+  padding: 0 1.8mm;
+  border-left: 0.7mm solid var(--ink-of);
+  border-radius: 1mm;
+  background: color-mix(in srgb, var(--ink-of) 9%, #fff);
+  color: var(--ink-of);
+}
+
+.pp-blk.pp-open {
+  border-bottom: 0.25mm dashed color-mix(in srgb, var(--ink-of) 55%, transparent);
+}
+
+.pp-blk .pt {
+  display: block;
+  overflow: hidden;
+  font-family: var(--pp-font);
+  /* Полчаса на мелком листе ниже строки: буквы — по высоте дела. */
+  font-size: calc(min(var(--pp-size) * 0.9, var(--h)) / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(min(5.6mm, var(--h) * 0.95) / var(--lz));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-blk.pl-done .pt {
+  color: color-mix(in srgb, var(--ink-of) 84%, #fff);
+  text-decoration: line-through;
+}
+
+.pp-blk .num {
+  color: var(--pp-ink2);
+  font-size: calc(2.6mm / var(--z));
+  line-height: calc(3.4mm / var(--lz));
+}
+
+/* Неделя: разворот на боку. */
+
+.pw-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: calc(var(--ps) * 0.98 / var(--z));
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.pw-body {
+  display: flex;
+  border-bottom: 0.25mm solid var(--pp-cell);
+}
+
+.pw-body > div + div .pw-col {
+  border-left: 0.3mm solid var(--pp-edge);
+}
+
+.pw-col {
+  position: relative;
+  box-sizing: border-box;
+}
+
+.pw-cell {
+  position: relative;
+  display: grid;
+  align-items: start;
+  overflow: hidden;
+}
+
+.pw-cell::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 0.25mm solid var(--pp-cell);
+}
+
+.pw-date {
+  padding-left: 2.4mm;
+  color: var(--pp-ink2);
+  font-size: calc(var(--ps) * 0.5 / var(--z));
+  line-height: calc(var(--ps) / var(--lz));
+  white-space: nowrap;
+}
+
+.pw-body > div:first-child .pw-date {
+  padding-left: 0;
+}
+
+.pw-date b {
+  color: var(--pp-ink);
+  font-size: calc(var(--ps) * 0.82 / var(--z));
+  font-weight: 500;
+}
+
+.pw-cell.off .pw-date b {
+  color: var(--pp-red);
+}
+
+.pw-lines {
+  box-sizing: border-box;
+}
+
+.pw-ribbon {
+  position: absolute;
+  width: 4.6mm;
+  overflow: hidden;
+  border-radius: 1.2mm;
+  background: color-mix(in srgb, var(--ink-of) 13%, #fff);
+  color: var(--ink-of);
+}
+
+.pw-ribbon .pt {
+  position: absolute;
+  inset: 2mm 0;
+  overflow: hidden;
+  font-family: var(--pp-font);
+  font-size: calc(3.5mm * var(--pp-k) / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(4.6mm / var(--lz));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+.pw-band {
+  display: flex;
+  padding-top: 3mm;
+}
+
+.pw-habits > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(7, 10%);
+  align-items: center;
+  height: var(--hs);
+  color: var(--ink-of, inherit);
+}
+
+.pw-title,
+.pw-wd {
+  color: var(--pp-ink2);
+  font-size: calc(var(--hs) * 0.5 / var(--z));
+}
+
+.pw-wd {
+  display: grid;
+  place-items: center;
+}
+
+.pw-habits .own .pw-wd,
+.pw-habits .work .pw-wd {
+  color: var(--ink-of);
+}
+
+.pw-habits .pt {
+  overflow: hidden;
+  font-family: var(--pp-font);
+  font-size: calc(var(--hs) * 0.78 * var(--pp-k) / var(--z));
+  font-weight: var(--pp-weight);
+  line-height: calc(var(--hs) / var(--lz));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-habits .box {
+  width: calc(var(--hs) * 0.74);
+  height: calc(var(--hs) * 0.74);
+}
+
+.pw-notes {
+  position: relative;
+  box-sizing: border-box;
+  padding-left: 8mm;
+}
+
+.pw-notes .pw-title {
+  position: absolute;
+  line-height: calc(var(--hs) / var(--lz));
+}
+
+.pw-notes i {
+  position: relative;
+  display: block;
+  height: var(--hs);
+}
+
+.pw-notes i::after {
+  bottom: 0;
+}
+
+.pw-date small {
+  display: block;
+  font-size: calc(var(--ps) * 0.34 / var(--z));
+  line-height: 1;
+}
+
+.pw-right {
+  display: flex;
+  align-items: baseline;
+  gap: 5mm;
+}
+
+/* «Минимализм»: печатные буквы без линеек, поэтому строки одного дела стоят плотно; цветные — только знаки. */
+
+.plain .pl {
+  padding-block: calc(var(--ps) * 0.19);
+  color: var(--pp-ink);
+}
+
+.plain .pl-txt {
+  line-height: calc(var(--ps) * 0.62 / var(--lz));
+}
+
+.plain .pp-mark {
+  margin-top: calc(var(--ps) * -0.02);
+  stroke-width: 1.9;
+}
+
+.plain .pl-time svg {
+  color: var(--pp-ink);
+}
+
+.plain .pl-top > .pl-txt .pt {
+  font-weight: 600;
+}
+
+.plain .pl-n > .pl-txt .pt {
+  color: var(--pp-ink);
+}
+
+.plain :is(.pl-done, .pl-gone) > .pl-txt .pt {
+  color: var(--pp-ink3);
+}
+
+.plain .pp-strike {
+  stroke: var(--pp-ink3);
+  stroke-width: calc(var(--ps) * 0.032);
+}
+
+.plain .pl-sub {
+  margin-top: calc(var(--ps) * 0.12);
+}
+
+.plain .pl-sub .pp-mark {
+  margin-top: calc(var(--ps) * 0.05);
+}
+
+.plain .pl-note {
+  color: var(--pp-ink2);
+  line-height: calc(var(--ps) * 0.56 / var(--lz));
+}
+
+.plain .pl-photos > span {
+  margin: 1.2mm 0 0.6mm;
+}
+
+.plain :is(.pp-habits > span, .pw-habits > div) {
+  color: var(--pp-ink);
+}
+
+.plain .box {
+  color: var(--ink-of);
+}
+
+/* Клетка — по оформлению листа, а не экрана. */
+.pp.pp .box.on .rim {
+  fill: none;
+}
+
+.pp.pp .box .fill {
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+
+.pp.pp.plain .box.on .rim {
+  fill: currentColor;
+}
+
+.pp.pp.plain .box .fill {
+  stroke: #fff;
+  stroke-width: 2.6;
+}
+
+.plain :is(.pp-blk, .pw-ribbon) {
+  border-left-width: 0;
+  background: var(--pp-ownBg);
+}
+
+.plain :is(.pp-blk, .pw-ribbon).work {
+  background: var(--pp-workBg);
+}
+
+.plain .pp-blk.pl-done .pt {
+  color: var(--pp-ink3);
+}
+
+/* Чёрно-белый лист: ни заливок, ни серых букв. Рабочее — с жирной чертой слева. */
+
+.pp-key {
+  grid-area: 1 / 3;
+  justify-self: end;
+  padding-left: 1.4mm;
+  border-left: 0.9mm solid;
+  font-size: calc(var(--ps) * 0.42 / var(--z));
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.both .pl.work::before,
+.both .pw-habits .work::before {
+  content: '';
+  position: absolute;
+  inset: 0.8mm auto 0.8mm calc(var(--bar, 0mm) - 0.27mm);
+  border-left: 0.9mm solid;
+}
+
+.both .pw-habits .work {
+  position: relative;
+  --bar: -2mm;
+}
+
+.both .pp-habits .work::before {
+  content: '';
+  height: calc(var(--ps) * 0.6);
+  border-left: 0.9mm solid;
+}
+
+.mono:not(.plain) .pl-top > .pl-txt .pt > span {
+  background: linear-gradient(#000, #000) 0 86% / 100% 0.45mm no-repeat;
+}
+
+.pp.mono :is(.pl-n, .pl-done, .pl-gone) > .pl-txt .pt,
+.pp.mono .pl-note,
+.pp.mono .pp-blk.pl-done .pt {
+  color: #000;
+}
+
+.pp.mono :is(.pp-blk, .pw-ribbon) {
+  box-sizing: border-box;
+  border: 0.2mm solid;
+  background: #fff;
+}
+
+.pp.mono .pp-blk.pp-open {
+  border-bottom-style: dashed;
+}
+
+.pp.both :is(.pp-blk, .pw-ribbon).work {
+  border-left-width: 0.9mm;
+}
+
+/* Рамка съедает ширину ленты: почерк в ней помельче, чтобы хвосты букв её не задевали. */
+.pp.mono .pw-ribbon .pt {
+  line-height: calc(3.5mm / var(--lz));
+}
+
+.pp.mono:not(.plain) .pw-ribbon .pt {
+  font-size: calc(3mm * var(--pp-k) / var(--z));
+}
+
+.mono .pp-blk.pl-done .pt {
+  text-decoration-thickness: 0.25mm;
+}
+
+.mono img {
+  filter: grayscale(1) contrast(1.1);
+}
+
+/* На экране лист уменьшен, и волосяные линейки вышли бы пёстрыми: здесь они просто серые. */
+.print-view .mono {
+  --pp-hair: 1 !important;
+  --pp-rule: #b4b4b4 !important;
+}
+
+/* Окно «Печать». */
+
+.screen .sheet.print {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  align-content: start;
+}
+
+.print-view {
+  display: grid;
+  place-items: center;
+  height: clamp(190px, 54vh - 150px, 430px);
+  overflow: hidden auto;
+  border-radius: 12px;
+  background: var(--inset);
+  padding: 12px;
+}
+
+/* «Неделя» — на боку: выше самого листа место ей ни к чему, но край второго листа виден. */
+.print-view.on-side {
+  height: min(clamp(190px, 54vh - 150px, 430px), (100vw - 92px) * 0.71 + 60px);
+}
+
+.print-stack > div {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  transform-origin: 0 0;
+}
+
+.print-stack .pp:not(.pp-measure) {
+  box-shadow: 0 1px 14px rgba(0, 0, 0, 0.24);
+}
+
+.print-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.print-side .sheet-actions {
+  position: sticky;
+  bottom: -18px;
+  margin-bottom: -18px;
+  padding-block: 8px 18px;
+  background: var(--bg);
+}
+
+/* Настройки уходят под кнопку плавно: видно, что ниже есть ещё. */
+.print-side .sheet-actions::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 12px;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}
+
+.print-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 8px;
+}
+
+.print-kind > :first-child {
+  flex: 1 1 84px;
+}
+
+.print-kind > :last-child {
+  flex: 1 1 auto;
+}
+
+.print-when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+}
+
+.app.wide ~ .sheet-back .sheet.print {
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 16px 22px;
+  width: min(980px, 100%);
+  max-width: none;
+}
+
+.app.wide ~ .sheet-back .print .sheet-head {
+  grid-column: 1 / -1;
+}
+
+.app.wide ~ .sheet-back .print-view {
+  height: min(640px, calc(100vh - 150px));
+  padding: 18px;
+}
+
+/* Телефон на боку: лист и настройки рядом. */
+@media (min-width: 560px) and (max-height: 480px) {
+  .screen .sheet.print {
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: 12px 16px;
+  }
+
+  .print .sheet-head {
+    grid-column: 1 / -1;
+  }
+
+  .print-view,
+  .print-view.on-side {
+    position: sticky;
+    top: 0;
+    height: calc(100vh - 130px);
+  }
+}
+
+.paper-root {
+  position: absolute;
+  left: -20000px;
+  top: 0;
+  visibility: hidden;
+}
+
+/* На принтер уходит только лист. */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    margin: 0 !important;
+    /* Своя полоса окна отодвигает страницу вниз, а на листе её нет: иначе за каждым листом выходил бы пустой. */
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body > :not(.paper-root) {
+    display: none !important;
+  }
+
+  .paper-root {
+    position: static;
+    visibility: visible;
+  }
+
+  .pp-measure {
+    display: none;
+  }
+
+  .pp {
+    /* Без полей листа сверху и снизу (Print.tsx) и волоска в запас: лист не должен перетечь на второй. */
+    height: calc(var(--tall) - 0.5mm);
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .pp:last-child {
+    break-after: auto;
+  }
+}

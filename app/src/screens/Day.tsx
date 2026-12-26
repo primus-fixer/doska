@@ -1,7 +1,11 @@
 // Страница дня: дата, полоска недоделанного, список и шкала «По часам» — рядом на широком окне, по очереди на телефоне.
+// Второй вид — по разделам: сверху дела и шкала, снизу события и заметки; на телефоне они идут друг под другом.
+import { openMenu, type MenuItem } from '@primus-fixer/kit/ui';
+import type { Kind } from '../api';
 import { linesOf, usePage } from '../book';
-import { MONTHS, WEEKDAYS, dayMonth, near, parts, weekday, type Day } from '../dates';
-import { useDeskContext } from '../desk';
+import { MONTHS, WEEKDAYS, dayMonth, monday, near, parts, weekday, type Day } from '../dates';
+import { useDeskContext, type Printed } from '../desk';
+import { HabitStrip } from '../page/Habits';
 import { Hours, busyText } from '../page/Hours';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
@@ -10,6 +14,50 @@ import { Icon, Seg } from '../ui';
 export function doneOf(day: Day | null, page: ReturnType<typeof usePage>): [number, number] {
   const tasks = linesOf(page).filter((l) => l.kind === 'task' && !l.moved && l.day === day);
   return [tasks.filter((l) => l.state === 'done').length, tasks.length];
+}
+
+/** Печать страницы: на компьютере — значком, на телефоне — в меню «Ещё» вместе с тем, что нужно изредка. */
+export function PrintButton({ what }: { what: Printed }) {
+  const desk = useDeskContext();
+  const print = () => desk.openSheet({ type: 'print', what });
+  if (!desk.wide) {
+    // При крупном шрифте на узком телефоне лупа сверху не помещается — поиск здесь.
+    const items = (): MenuItem[] =>
+      what === 'day'
+        ? [
+            ...(document.querySelector<HTMLElement>('.datebtns .find')?.offsetParent ? [] : [{ label: 'Поиск', icon: 'search', run: () => desk.go('search') }]),
+            desk.layout === 'parts' ? { label: 'Одним списком', icon: 'lines', run: () => desk.setLayout('list') } : { label: 'По разделам', icon: 'parts', run: () => desk.setLayout('parts') },
+            { label: 'Напечатать день', icon: 'print', run: print },
+            { label: 'Поставить набор…', icon: 'calendar', run: desk.openSets },
+            { label: 'Привычки', icon: 'habits', run: () => desk.openHabits(desk.day) },
+          ]
+        : [
+            ...(desk.week === monday(desk.today) ? [] : [{ label: 'Эта неделя', icon: 'week', run: () => desk.setWeek(monday(desk.today)) }]),
+            { label: 'Напечатать неделю', icon: 'print', run: print },
+          ];
+    return (
+      <button type="button" className="icon-btn" aria-label="Ещё" aria-haspopup="menu" onClick={(e) => openMenu(e, 'Ещё', items())}>
+        <Icon name="dots" size={22} stroke={3} />
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="icon-btn" aria-label="Напечатать" title="Напечатать (Ctrl+P)" onClick={print}>
+      <Icon name="print" size={21} />
+    </button>
+  );
+}
+
+/** Вид страницы: одним списком или по разделам. */
+function LayoutButton() {
+  const desk = useDeskContext();
+  const on = desk.layout === 'parts';
+  const label = on ? 'Одним списком' : 'По разделам: дела, события, заметки';
+  return (
+    <button type="button" className={`icon-btn${on ? ' on' : ''}`} aria-label="По разделам" aria-pressed={on} title={label} onClick={() => desk.setLayout(on ? 'list' : 'parts')}>
+      <Icon name="parts" size={20} />
+    </button>
+  );
 }
 
 function DateHead({ day }: { day: Day }) {
@@ -45,16 +93,19 @@ function DateHead({ day }: { day: Day }) {
             </button>
           )
         ) : (
-          <button type="button" className="icon-btn" aria-label="Поиск" onClick={() => desk.go('search')}>
+          <button type="button" className="icon-btn find" aria-label="Поиск" onClick={() => desk.go('search')}>
             <Icon name="search" size={22} stroke={2} />
           </button>
         )}
+        {desk.wide && <LayoutButton />}
+        {desk.wide && <PrintButton what="day" />}
         <button type="button" className="icon-btn" aria-label="Предыдущий день" onClick={() => desk.flip(-1)}>
           <Icon name="left" size={24} stroke={2} />
         </button>
         <button type="button" className="icon-btn" aria-label="Следующий день" onClick={() => desk.flip(1)}>
           <Icon name="right" size={24} stroke={2} />
         </button>
+        {!desk.wide && <PrintButton what="day" />}
       </div>
       <p className="sum">{!page ? '' : all ? `Сделано ${done} из ${all}` : 'Дел нет'}</p>
       {!desk.wide && (
@@ -104,24 +155,53 @@ function Turned() {
   );
 }
 
+/** Раздел внизу листа: события или заметки. */
+function Part({ day, kind, title }: { day: Day; kind: Kind; title: string }) {
+  return (
+    <section className="part" aria-label={title}>
+      <h2 className="sec">{title}</h2>
+      <div className="leaf-scroll" key={day}>
+        <Rows day={day} area="list" part={kind} />
+      </div>
+    </section>
+  );
+}
+
 export default function DayScreen() {
   const desk = useDeskContext();
   const { day, wide, view } = desk;
   const page = usePage(day);
   if (!day) return null;
   const list = wide || view === 'list';
+  const parts = desk.layout === 'parts';
   return (
-    <div className="page spread">
+    <div className={`page spread${parts ? ' parts' : ''}`}>
       <section className="leaf">
         <DateHead day={day} />
         {list && (
           <div className="leaf-scroll" key={day} data-turn={desk.turn || undefined}>
             <Turned />
             {day === desk.today && <Strip />}
-            <Rows day={day} area="list" />
+            <Rows day={day} area="list" part={parts ? 'task' : undefined} />
+            {parts && !wide && (
+              <>
+                <h2 className="sec part-head">События</h2>
+                <Rows day={day} area="list" part="event" />
+                <h2 className="sec part-head">Заметки</h2>
+                <Rows day={day} area="list" part="note" />
+              </>
+            )}
           </div>
         )}
         {!wide && !list && <Hours day={day} key={`h${day}`} />}
+        {parts && wide ? (
+          <div className="low">
+            <Part day={day} kind="event" title="События" />
+            <HabitStrip day={day} />
+          </div>
+        ) : (
+          <HabitStrip day={day} />
+        )}
       </section>
       {wide && (
         <section className="leaf">
@@ -130,6 +210,11 @@ export default function DayScreen() {
             <p className="sum">{page ? busyText(linesOf(page), desk.now?.start ?? 0) : ''}</p>
           </header>
           <Hours day={day} key={`h${day}`} />
+          {parts && (
+            <div className="low">
+              <Part day={day} kind="note" title="Заметки" />
+            </div>
+          )}
         </section>
       )}
     </div>

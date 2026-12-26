@@ -7,6 +7,7 @@
   --page-star: var(--page-red);
   --page-halo: var(--page-red);
   --page-cell: color-mix(in srgb, var(--page-margin) 74%, var(--page-ink3));
+  --page-now: color-mix(in srgb, var(--page-glow) 46%, transparent);
 }
 
 /* Красная черта поля. В «Неделе» на компьютере поле — под датой, поэтому черта стоит у края строк. */
@@ -69,6 +70,28 @@
 
 .look-paper .top.is-done .t {
   background: none;
+}
+
+/* Снимок приклеен: белые поля и чуть наискосок. */
+.look-paper .thumb :is(img, .nopic) {
+  border: 2.5px solid #fff;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
+  rotate: var(--tilt);
+}
+
+.look-paper .thumb.many::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  rotate: calc(var(--tilt) + 9deg);
+}
+
+.look-paper .thumb img {
+  position: relative;
 }
 
 /* На компьютере ежедневник раскрыт: два листа и сгиб между ними, край стопки. */
@@ -157,6 +180,7 @@
   --page-star: var(--page-glow);
   --page-halo: var(--page-glow);
   --page-cell: var(--page-margin);
+  --page-now: color-mix(in srgb, var(--page-glow) 20%, transparent);
 }
 
 .look-board .page {
@@ -201,11 +225,16 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .blank span, .set, .found, .searchbox > .chips),
+[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
   mask: var(--grain) 0 0 / 192px;
+}
+
+/* Наклонная цифра тоже выходит за край: без запаса маска её срезает. */
+[data-byhand] .hsum {
+  padding-right: 4px;
 }
 
 /* Черта выходит за край текста — маске нужен запас справа. */
@@ -240,7 +269,7 @@
 }
 
 /* Нажатое и главное — заштриховано: сплошная заливка мелом мешала бы читать надпись. */
-[data-byhand] .page :is(.btn.primary, .seg button.on) {
+[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on) {
   background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 23%, transparent) 0 3px, color-mix(in srgb, var(--ink) 7%, transparent) 3px 8px);
   color: var(--ink);
 }
@@ -374,6 +403,25 @@
   stroke-width: 2.6;
 }
 
+[data-byhand] .hd .wn {
+  font-size: calc(19px * var(--page-k));
+}
+
+@container (min-width: 791px) {
+  [data-byhand] .hd .ww {
+    font-size: calc(16px * var(--page-k));
+  }
+}
+
+[data-byhand] .habits,
+[data-byhand] .htr {
+  border-top-width: 1.5px;
+}
+
+[data-byhand] .habits-all svg {
+  stroke-width: 2.4;
+}
+
 [data-byhand] .hr {
   border-top-width: 1.5px;
   border-color: color-mix(in srgb, var(--ink) 24%, transparent);
@@ -429,6 +477,35 @@
 
 .look-board .top.is-done .t {
   text-decoration: none;
+}
+
+/* На снимках мела нет: у правого края строк, где они висят, маска сплошная. */
+[data-byhand] .page .rows .ink-layer:has(.thumb) {
+  -webkit-mask: var(--grain) 0 0 / 192px, linear-gradient(#000 0 0) right / 64px 100% no-repeat;
+  mask: var(--grain) 0 0 / 192px, linear-gradient(#000 0 0) right / 64px 100% no-repeat;
+}
+
+[data-byhand] .app.wide .page .rows .ink-layer:has(.thumb) {
+  -webkit-mask-size: 192px, 78px 100%;
+  mask-size: 192px, 78px 100%;
+}
+
+/* Снимок держится на магните. */
+.look-board .thumb :is(img, .nopic) {
+  border: 2px solid #f4f3ec;
+  border-radius: 2px;
+  rotate: var(--tilt);
+}
+
+.look-board .thumb::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 5px);
+  top: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 32%, #f0a58e, #b8442f 62%, #8e2f1f);
 }
 
 /* Рама и полочка с мелками. */
@@ -558,6 +635,36 @@
   font-weight: 500;
 }
 
+/* Привычка: отмеченная клетка залита, галочка — цветом страницы. */
+.look-plain .box.on .rim {
+  fill: currentColor;
+}
+
+.look-plain .box .fill {
+  stroke: var(--bg);
+  stroke-width: 2.4;
+}
+
+.look-plain :is(.habit, .hname) {
+  color: var(--ink);
+}
+
+.look-plain :is(.habit .box, .hname .box) {
+  color: var(--ink-of);
+}
+
+.look-plain .habit.on .t {
+  color: var(--ink3);
+}
+
+.look-plain .hline i {
+  border-radius: 3px;
+}
+
+.look-plain .hline i.on {
+  background: var(--ink-of);
+}
+
 /* Сегодняшнее число — плашкой. */
 .look-plain .halo {
   display: none;
@@ -565,6 +672,7 @@
 
 .look-plain .today > .wdate .wn,
 .look-plain .wtab .wn:has(.halo),
+.look-plain .hd.today .wn,
 .look-plain .mday.today > .num {
   padding: 0 7px;
   margin-inline: -7px;

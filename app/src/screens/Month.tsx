@@ -8,18 +8,69 @@ import { MONTH_NAMES, SHORT, dayMonth, diff, make, parts, plural, weekday, type 
 import { useDeskContext } from '../desk';
 import { dayWords, gridOf } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
-import { Icon } from '../ui';
+import { Icon, Seg } from '../ui';
+import Habits from './Habits';
 import { Halo, covers, ribbonsOf } from './Week';
 
 /** Высота строки в клетке вместе с промежутком и место над строками: поля и число. */
 const ROW = 26;
 const HEAD = 38;
 
-export default function MonthScreen() {
+function MonthHead() {
   const desk = useDeskContext();
   const { month, today, wide } = desk;
   const { y, m } = month;
-  const grid = y ? gridOf(y, m) : [];
+  const now = parts(today);
+  const back = (y !== now.y || m !== now.m) && (
+    <button type="button" className="btn small" onClick={() => desk.setMonth({ y: now.y, m: now.m })}>
+      {wide ? 'Этот месяц' : 'Сейчас'}
+    </button>
+  );
+  return (
+    <header className="datehead plainhead months">
+      <h1 className="date range num">
+        {MONTH_NAMES[m - 1]} {y}
+      </h1>
+      <div className="datebtns">
+        {wide && back}
+        <button type="button" className="icon-btn" aria-label="Предыдущий месяц" onClick={() => desk.page(-1)}>
+          <Icon name="left" size={24} stroke={2} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="Следующий месяц" onClick={() => desk.page(1)}>
+          <Icon name="right" size={24} stroke={2} />
+        </button>
+      </div>
+      <Seg
+        small
+        label="Что показать"
+        value={desk.grid}
+        options={[
+          ['lines', 'Дела'],
+          ['habits', 'Привычки'],
+        ]}
+        onChange={desk.setGrid}
+      />
+      {!wide && back}
+    </header>
+  );
+}
+
+export default function MonthScreen() {
+  const { month, grid } = useDeskContext();
+  if (!month.y) return null;
+  return (
+    <div className="page monthpage">
+      <MonthHead />
+      {grid === 'habits' ? <Habits y={month.y} m={month.m} key={`${month.y}-${month.m}`} /> : <MonthLines />}
+    </div>
+  );
+}
+
+function MonthLines() {
+  const desk = useDeskContext();
+  const { month, today, wide } = desk;
+  const { y, m } = month;
+  const grid = gridOf(y, m);
   const pages = usePages(grid);
   const box = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(3);
@@ -32,12 +83,10 @@ export default function MonthScreen() {
     ro.observe(day);
     return () => ro.disconnect();
   }, [wide, grid.length]);
-  if (!y) return null;
   // У события на несколько дней в каждой неделе своя дорожка: полоса не прыгает между клетками.
   const weeks = Array.from({ length: grid.length / 7 }, (_, i) => ribbonsOf(pages.slice(i * 7, i * 7 + 7)));
   const first = make(y, m, 1);
   const picked = desk.picked.startsWith(first.slice(0, 8)) ? desk.picked : first;
-  const now = parts(today);
 
   const cell = (d: Day, i: number) => {
     const page = pages[i];
@@ -93,25 +142,7 @@ export default function MonthScreen() {
   };
 
   return (
-    <div className="page monthpage">
-      <header className="datehead plainhead">
-        <h1 className="date range num">
-          {MONTH_NAMES[m - 1]} {y}
-        </h1>
-        <div className="datebtns">
-          {(y !== now.y || m !== now.m) && (
-            <button type="button" className="btn small" onClick={() => desk.setMonth({ y: now.y, m: now.m })}>
-              {wide ? 'Этот месяц' : 'Сейчас'}
-            </button>
-          )}
-          <button type="button" className="icon-btn" aria-label="Предыдущий месяц" onClick={() => desk.page(-1)}>
-            <Icon name="left" size={24} stroke={2} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Следующий месяц" onClick={() => desk.page(1)}>
-            <Icon name="right" size={24} stroke={2} />
-          </button>
-        </div>
-      </header>
+    <>
       <div className="mgrid" data-pager ref={box}>
         {SHORT.map((w) => (
           <span key={w} className="mw" aria-hidden="true">
@@ -133,6 +164,6 @@ export default function MonthScreen() {
           </section>
         </div>
       )}
-    </div>
+    </>
   );
 }
