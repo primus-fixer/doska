@@ -233,8 +233,12 @@ const get = (id: string) => {
   return it;
 };
 const covers = (i: Line, d: Day | null) => i.day === d || !!(i.until && d && i.day && i.day <= d && d <= i.until);
-/** Выходные и новогодние праздники; переносы по годам знает ядро (`kit_core::calendar`). */
-const isOff = (d: Day) => weekday(d) > 4 || (d.slice(5) >= '01-01' && d.slice(5) <= '01-08') || d === '2026-12-31';
+/** Нерабочие будни — те же, что в календаре ядра (`kit_core::calendar`); суббота 20 февраля 2027 года — рабочая. */
+const HOLIDAYS: Record<string, string> = {
+  2026: '01-01 01-02 01-05 01-06 01-07 01-08 01-09 02-23 03-09 05-01 05-11 06-12 11-04 12-31',
+  2027: '01-01 01-04 01-05 01-06 01-07 01-08 02-22 02-23 03-08 05-03 05-10 06-14 11-04 11-05 12-31',
+};
+const isOff = (d: Day) => (weekday(d) > 4 && d !== '2027-02-20') || !!HOLIDAYS[d.slice(0, 4)]?.includes(d.slice(5));
 const byOrder = (a: Item, b: Item) => a.order - b.order || (a.id < b.id ? -1 : 1);
 const slots = (d: Day | null) => live().filter((i) => i.day === d && i.top > 0 && i.kind === 'task');
 const free = (d: Day) => [1, 2, 3].find((k) => !slots(d).some((i) => i.top === k)) ?? 0;

@@ -207,8 +207,11 @@ export type Stats = {
 export type Spots = [number, number][];
 /** Найденная строка; `also` — слово нашлось не в тексте. */
 export type Hit = Line & { spots: Spots; also: { what: 'note' | 'sub' | 'tag'; text: string; spots: Spots } | null };
-/** Что нашлось: впереди, на прошлых страницах, без даты; `all` — сколько всего, `other` — искали в другой раскладке. */
-export type Found = { ahead: Hit[]; past: Hit[]; loose: Hit[]; all: number; other: string | null };
+/** Слово нашлось в итогах своими словами: за какой срок и строчка с ним. */
+export type SaidHit = Words & { term: Exclude<Term, 'days'>; spots: Spots };
+/** Что нашлось: впереди, на прошлых страницах, без даты, в итогах; `all` — сколько всего, `other` — искали в другой
+ * раскладке. */
+export type Found = { ahead: Hit[]; past: Hit[]; loose: Hit[]; said: SaidHit[]; all: number; other: string | null };
 
 /** Что показывать на этом устройстве: `morning` и `evening` — во сколько, null — не нужно; `open` — текст дел и при
  * PIN-коде. */
@@ -338,7 +341,7 @@ const real = {
    * настройки, поставить виджет. */
   phone: (what: 'ask' | 'allow' | 'notices' | 'exact' | 'battery' | 'pin', name?: string) => call<void>('phone', { what, name }),
   /** Страница, которую просили открыть нажатием на виджет или уведомление; пусто — никакую. */
-  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' }>('opened'),
+  opened: () => call<{ day: Day; what: '' | 'week' | 'left' | 'sets' | 'habits' | 'stats_week' | 'stats_month' }>('opened'),
   onOpened: (f: () => void) => on('opened', f),
   /** Записи поменяли без этого окна: кнопкой уведомления, в виджете, в окошке быстрого ввода. */
   onChanged: (f: () => void) => on('changed', f),

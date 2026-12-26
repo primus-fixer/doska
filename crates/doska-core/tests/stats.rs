@@ -240,6 +240,24 @@ fn own_words_belong_to_their_term() {
 }
 
 #[test]
+fn a_past_day_fixed_on_the_phone_changes_the_numbers_here() {
+    let tmp = Tmp::new();
+    let (mut a, mut b, c) = (tmp.store("aaaa"), tmp.store("bbbb"), now());
+    add(&mut a, &c, line(1, "2026-11-30", "Счёт"));
+    add(&mut a, &c, work(line(2, "2026-11-30", "Акт")));
+    sync(&mut a, &mut b);
+    let all = |st: &Store| [Term::Week, Term::Month, Term::Year].map(|t| sum(&stats(st, &c, t, "2026-11-30")));
+    assert_eq!(all(&a), [[0, 2, 0, 0]; 3]);
+    // На телефоне отметили одно и дописали ещё одно, уже сделанное.
+    done(&mut b, &c, &id(1));
+    add(&mut b, &c, line(3, "2026-11-30", "Забыли записать"));
+    done(&mut b, &c, &id(3));
+    assert_eq!(all(&a), [[0, 2, 0, 0]; 3], "до обмена — как было");
+    sync(&mut a, &mut b);
+    assert_eq!((all(&a), all(&b)), ([[2, 1, 0, 0]; 3], [[2, 1, 0, 0]; 3]));
+}
+
+#[test]
 fn the_first_page_is_the_earliest_with_a_line() {
     let tmp = Tmp::new();
     let (mut st, c) = (tmp.store("aaaa"), now());

@@ -121,7 +121,7 @@ export function RemindSection({ state }: { state: State }) {
         <p className="small muted">{all?.before.length ? '' : 'Ничего не выбрано — о делах со временем «Доска» молчит. '}Одинаково на всех ваших устройствах. У отдельного дела это меняет «Напомнить» в карточке; там же можно напомнить о деле без времени.</p>
       </div>
       <Summary label="Утром — что на сегодня" hint="Сколько дел, первое по времени и «Вчера осталось 3» с кнопкой «Всё на сегодня»" at={all?.morning ?? null} usual="08:00" off={off} set={(morning) => put({ morning })} />
-      <Summary label="Вечером — что осталось" hint="С кнопкой «Всё на завтра»" at={all?.evening ?? null} usual="21:00" off={off} set={(evening) => put({ evening })} />
+      <Summary label="Вечером — что осталось" hint="С кнопкой «Всё на завтра»; в воскресенье и в последний день месяца — ещё и сколько сделано за неделю и за месяц" at={all?.evening ?? null} usual="21:00" off={off} set={(evening) => put({ evening })} />
       {all?.pin && (
         <Switch
           label="Показывать текст дел"

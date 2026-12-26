@@ -5,6 +5,7 @@ import { add, range, type Day } from '../dates';
 import { useDeskContext } from '../desk';
 import { NO_FILTER } from '../filter';
 import { DayChoice, MiniMonth } from '../page/MiniMonth';
+import { longOf } from '../stats';
 import { Sheet } from './Sheet';
 
 export function PickSheet({ id }: { id: string }) {
@@ -59,6 +60,8 @@ export function JumpSheet() {
 /** За сколько дней искать недавние командировки и дежурства и сколько их показать. */
 const RECENT = 120;
 const FEW = 3;
+/** Дольше года за раз не считается. */
+const YEAR = 366;
 
 /** Свои дни для итогов: последние недели и недавняя командировка — одним нажатием, остальное — в календаре. */
 export function SpanSheet() {
@@ -69,6 +72,7 @@ export function SpanSheet() {
   const pick = (d: Day) => set(first && !last && d >= first ? [first, d] : [d, null]);
   if (!s) return null;
   const events = s.events.slice(-FEW).reverse();
+  const long = !!first && !!last && longOf([first, last]) > YEAR;
   return (
     <Sheet title="Итоги за свои дни" onClose={desk.closeSheet}>
       <div className="chips">
@@ -83,10 +87,10 @@ export function SpanSheet() {
           </button>
         ))}
       </div>
-      <p className="small muted">{first && !last ? 'Теперь последний день — или покажите один.' : 'Или выберите в календаре первый день, потом последний.'}</p>
+      <p className="small muted">{long ? 'Больше года сразу не показать.' : first && !last ? 'Теперь последний день — или покажите один.' : 'Или выберите в календаре первый день, потом последний.'}</p>
       <MiniMonth value={first} until={last} onPick={pick} />
       <div className="sheet-actions sec-actions">
-        <button type="button" className="btn primary" disabled={!first} onClick={() => first && desk.openSpan([first, last ?? first])}>
+        <button type="button" className="btn primary" disabled={!first || long} onClick={() => first && desk.openSpan([first, last ?? first])}>
           Показать
         </button>
       </div>

@@ -1,5 +1,5 @@
 // Наборы и поиск для демо в браузере — проще, чем в ядре (`doska_core::sets` и `find`).
-import type { Done, Filter, Found, Hit, Line, NewSet, Pack, Packs, Planned, Spots } from './api';
+import type { Done, Filter, Found, Hit, Line, NewSet, Pack, Packs, Planned, SaidHit, Spots } from './api';
 import { add, type Day } from './dates';
 import { TRIP, act, demoBook, live, state, today } from './demoBook';
 import { demoRead, stem } from './demoRead';
@@ -51,7 +51,7 @@ const MOST = 60;
 
 function look(q: string, filter: Filter): Found {
   const { tags, words } = ask(q);
-  if (!tags.length && !words.length && !isOn(filter)) return { ahead: [], past: [], loose: [], all: 0, other: null };
+  if (!tags.length && !words.length && !isOn(filter)) return { ahead: [], past: [], loose: [], said: [], all: 0, other: null };
   const now = today();
   const found: Hit[] = [];
   // Повтор — один раз, ближайшим днём.
@@ -68,9 +68,17 @@ function look(q: string, filter: Filter): Found {
     found.push({ ...l, spots: spots(l.text, words), also: also ? { what: also[0], text: also[1], spots: spots(also[1], words) } : null });
     seen.add(series);
   }
+  // Итоги своими словами — пока фильтра нет: ни цвета, ни меток у них нет.
+  const said: SaidHit[] = [];
+  if (words.length && !tags.length && !isOn(filter))
+    for (const w of [...state().words].sort((a, b) => (a.from < b.from ? 1 : -1))) {
+      if (w.term === 'days' || !words.every((x) => spots(w.text, [x]).length)) continue;
+      const text = w.text.split('\n').find((x) => spots(x, words).length)!.trim();
+      said.push({ term: w.term, from: w.from, text, spots: spots(text, words) });
+    }
   const by = (f: (l: Hit) => boolean) => found.filter(f);
   const first = (list: Hit[]) => list.slice(0, MOST);
-  return { ahead: first(by((l) => !!l.day && (l.until ?? l.day) >= now)), past: first(by((l) => !!l.day && (l.until ?? l.day) < now).reverse()), loose: first(by((l) => !l.day)), all: found.length, other: null };
+  return { ahead: first(by((l) => !!l.day && (l.until ?? l.day) >= now)), past: first(by((l) => !!l.day && (l.until ?? l.day) < now).reverse()), loose: first(by((l) => !l.day)), said, all: found.length + said.length, other: null };
 }
 
 export const demoMore = {

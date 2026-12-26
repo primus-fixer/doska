@@ -3564,6 +3564,11 @@
   text-decoration: line-through;
 }
 
+/* Итоги своими словами — ничьим цветом: ни личные, ни рабочие. */
+.fline.said {
+  --ink-of: var(--ink);
+}
+
 .fline mark {
   padding: 0 2px;
   margin: 0 -2px;

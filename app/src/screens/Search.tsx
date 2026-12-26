@@ -6,6 +6,7 @@ import { clock, dayMonth, near, plural, range, type Day } from '../dates';
 import { useDeskContext } from '../desk';
 import { NO_FILTER, isOn } from '../filter';
 import { FilterButton, FilterStrip } from '../page/Filter';
+import { termOf, termTitle } from '../stats';
 import { Icon } from '../ui';
 
 /** Сколько ждать после последней буквы: искать на каждую — лишнее. */
@@ -87,7 +88,7 @@ export default function SearchScreen() {
   const q = query.trim();
   const on = isOn(filter);
   const groups: [string, Hit[]][] = found ? [['Впереди', found.ahead], ['Раньше', found.past], ['Без даты', found.loose]] : [];
-  const shown = groups.reduce((n, [, list]) => n + list.length, 0);
+  const shown = groups.reduce((n, [, list]) => n + list.length, found?.said.length ?? 0);
   const count = found?.all ? `Нашлось ${found.all}` : '';
   const enough = [...q.replace(/^#/, '')].length > 1;
   return (
@@ -147,7 +148,7 @@ export default function SearchScreen() {
           </div>
           {!q && !on && (
             <>
-              <p className="small muted">Ищет в делах, заметках, подпунктах и метках — слово в любой форме и даже не в той раскладке.</p>
+              <p className="small muted">Ищет в делах, заметках, подпунктах, метках и итогах — слово в любой форме и даже не в той раскладке.</p>
               {tags.length > 0 && (
                 <div className="chips" role="group" aria-label="Метки">
                   {tags.slice(0, TAGS).map((t) => (
@@ -197,6 +198,19 @@ export default function SearchScreen() {
                       ))}
                     </section>
                   ),
+              )}
+              {found.said.length > 0 && (
+                <section className="found">
+                  <h2 className="small muted">Итоги своими словами</h2>
+                  {found.said.map((s) => (
+                    <button key={`${s.term}${s.from}`} type="button" className="fline said" onClick={() => desk.openStats(s.term, s.from)}>
+                      <span className="fbody">
+                        <span className="t">{marked(s.text, s.spots)}</span>
+                      </span>
+                      <span className="when">{termTitle(s.term, termOf(s.term, s.from), true)}</span>
+                    </button>
+                  ))}
+                </section>
               )}
               {found.all > shown && shown > 0 && (
                 <p className="small muted">

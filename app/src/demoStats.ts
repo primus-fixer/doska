@@ -37,8 +37,9 @@ export const demoStats = {
       const open = mine.filter((l) => !l.state).length;
       return { done: mine.filter(isDone).length, left: p.day! < now ? open : 0, ahead: p.day! < now ? 0 : open, dropped: mine.filter((l) => l.state === 'dropped').length };
     };
-    const gone = [...new Map(all.filter((l) => l.moved).map((l) => [l.id, l])).values()];
-    const spans = [...new Map(pages.flatMap((p) => p.spans).map((l) => [l.id, l])).values()];
+    const once = <T extends { id: string }>(list: T[]) => list.filter((l, i) => list.findIndex((x) => x.id === l.id) === i);
+    const gone = once(all.filter((l) => l.moved));
+    const spans = once(pages.flatMap((p) => p.spans));
     const tags = new Map<string, Line[]>();
     for (const l of tasks) for (const t of l.tags) tags.set(t, [...(tags.get(t) ?? []), l]);
     const dated = live().flatMap((l) => l.day ?? []).sort();

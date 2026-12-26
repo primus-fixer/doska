@@ -3,13 +3,15 @@
 
 use crate::day::{lock, read};
 use crate::{AppState, Res};
+use doska_core::filter::Filter;
 use doska_core::find::Found;
 use doska_core::tags::Tag;
 use tauri::State;
 
+/// `filter` — что из найденного показать; с ним запрос может быть и пустым.
 #[tauri::command(async)]
-pub fn find(state: State<'_, AppState>, q: String) -> Res<Found> {
-    read(&state, |b| lock(&state.index).find(&b, &q))
+pub fn find(state: State<'_, AppState>, q: String, filter: Filter) -> Res<Found> {
+    read(&state, |b| lock(&state.index).find(&b, &q, &filter))
 }
 
 /// Метки, которые уже есть: частые — первыми.
