@@ -1,7 +1,7 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Tag } from './api';
+import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Stats, type Tag, type Term } from './api';
 import type { Day } from './dates';
 import { marked } from './habits';
 
@@ -236,6 +236,20 @@ export const useSets = () => useRead<Packs>(api.sets);
 const NONE: Tag[] = [];
 /** Метки, которые уже есть: частые — первыми. */
 export const useTags = () => useRead<Tag[]>(api.tags) ?? NONE;
+
+/** Итоги недели, месяца или года, где стоит этот день. Пока читается другой период — прежние: экран не мигает. */
+export function useStats(term: Term, day: Day): Stats | null {
+  const v = useVersion();
+  const [got, set] = useState<Stats | null>(null);
+  useEffect(() => {
+    let alive = true;
+    inOrder(() => api.stats(term, day)).then((s) => alive && !writing && set(s), complain);
+    return () => {
+      alive = false;
+    };
+  }, [term, day, v]);
+  return got;
+}
 
 /** Который сейчас день и час; `null` — ещё не прочитано. */
 export function useNow(): Now | null {

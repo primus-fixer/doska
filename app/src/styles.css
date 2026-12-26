@@ -277,25 +277,26 @@
 }
 
 @media (max-width: 399px) {
-  [data-large] .app.phone .datebtns .find {
+  .app.phone .weekpage .stats-btn,
+  [data-large] .app.phone .datebtns :is(.find, .stats-btn) {
     display: none;
   }
 
-  [data-large] .app.phone .weekpage .date.range {
+  [data-large] .app.phone :is(.weekpage, .statpage) .date.range {
     font-size: calc(22px * var(--page-f));
   }
 }
 
 @media (max-width: 359px) {
-  .app.phone .dm svg {
+  .app.phone :is(.dm svg, .stats-btn) {
     display: none;
   }
 
-  html:not([data-byhand]) .app.phone .weekpage .date.range {
+  html:not([data-byhand]) .app.phone :is(.weekpage, .statpage) .date.range {
     font-size: calc(22px * var(--page-f));
   }
 
-  [data-byhand] .app.phone .weekpage .date.range {
+  [data-byhand] .app.phone :is(.weekpage, .statpage) .date.range {
     font-size: calc(29px * var(--page-k));
   }
 }
@@ -550,11 +551,13 @@
 .htr,
 .hrow,
 .hmonth,
+.st-row,
+.st-chip,
 .quick-text {
   --ink-of: var(--own);
 }
 
-:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .sub, .set, .fline, .hand, .habit, .htr, .hrow, .hmonth, .quick-text).work {
+:is(.entry, .blk, .left, .mt, .sw-line, .ribbon, .wev, .edge, .card-text, .sub, .set, .fline, .hand, .habit, .htr, .hrow, .hmonth, .st-row, .st-chip, .quick-text).work {
   --ink-of: var(--work);
 }
 
@@ -1422,6 +1425,38 @@
 }
 
 /* Событие на несколько дней: имя — под датой, кромка — по краю всех его дней. */
+.wsum {
+  display: grid;
+  grid-template-columns: var(--gut) minmax(0, 1fr) auto 18px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.wsum > svg {
+  color: var(--ink3);
+}
+
+.wsum > svg:first-child {
+  justify-self: end;
+  margin-right: 10px;
+}
+
+.page .wsum .ww {
+  font-size: calc(15px * var(--lk));
+  line-height: calc(21px * var(--page-fl));
+}
+
+.wsum .wc {
+  margin-right: 6px;
+}
+
 .wev {
   grid-column: 2 / 5;
   overflow: hidden;
@@ -2449,6 +2484,715 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* ---------- Итоги ---------- */
+
+.statpage {
+  flex-direction: column;
+}
+
+/* «Сделано 31 из 42» в «Неделе» — кнопка в её итоги. */
+.to-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .to-stats:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 4px;
+  }
+}
+
+.datebtns .icon-btn:disabled {
+  opacity: 0.3;
+}
+
+.st-leaves {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.st-leaves > .leaf-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Читается другой период: прежний бледнеет, а не пропадает. */
+.st-leaves > .old {
+  opacity: 0.45;
+}
+
+.st-numbers > * {
+  flex: none;
+}
+
+.st-numbers > :not(.st-lines) {
+  padding-inline: 16px;
+}
+
+.app.wide .st-numbers > * {
+  padding-inline: 22px 26px;
+}
+
+.st-part {
+  padding-top: 18px;
+}
+
+.st-part .sec {
+  margin-bottom: 4px;
+}
+
+.st-aside {
+  margin-left: 6px;
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  font-weight: 400;
+}
+
+/* Главное число и чьи дела считать. */
+
+.st-sum {
+  padding-bottom: 12px;
+}
+
+.st-big {
+  margin: 0;
+  font-size: calc(52px * var(--page-f));
+  line-height: calc(56px * var(--page-fl));
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.st-big small {
+  color: var(--ink2);
+  font-size: calc(24px * var(--page-f));
+  letter-spacing: 0;
+}
+
+.st-cap {
+  display: block;
+  margin-bottom: -2px;
+  color: var(--ink2);
+  font-size: calc(14px * var(--lk));
+  line-height: calc(20px * var(--lkh));
+  letter-spacing: 0;
+}
+
+.st-before {
+  margin: 0;
+  color: var(--ink2);
+}
+
+.st-before,
+.st-rest {
+  font-size: calc(14px * var(--lk));
+  line-height: calc(20px * var(--lkh));
+}
+
+.st-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+
+.st-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  --accent: var(--ink-of);
+}
+
+:is(.st-chip, .st-rest) b {
+  font-weight: 600;
+}
+
+.st-chip.sel {
+  background: color-mix(in srgb, var(--ink-of) 13%, var(--bg));
+}
+
+.st-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--ink2);
+}
+
+.st-rest span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Рисунки: клетки, столбики, календари. */
+
+:is(.st-stack, .st-key, .st-shades, .st-meter svg) {
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: calc(var(--page-mark) * 0.88);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.st-meter svg {
+  overflow: hidden;
+}
+
+.st-own {
+  color: var(--own);
+}
+
+.st-work {
+  color: var(--work);
+}
+
+.st-left,
+.st-ahead,
+.st-dropped {
+  color: var(--ink3);
+}
+
+.st-ahead .rim {
+  stroke-dasharray: 2 3.4;
+}
+
+.st-stack .rim,
+.st-key .rim,
+.st-shades .rim {
+  stroke-width: calc(var(--page-mark) * 0.68);
+}
+
+.st-stack .fill,
+.st-key .fill,
+.st-shades .fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-stack .hatch {
+    stroke-dasharray: 1;
+    animation: hatch 0.5s ease-out;
+  }
+
+  @keyframes hatch {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+
+.st-cols {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.st-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.st-col > .ww {
+  padding-top: 3px;
+}
+
+.st-n {
+  min-height: calc(18px * var(--page-fl));
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+}
+
+/* Столбики стоят на одной черте. */
+.st-foot {
+  display: grid;
+  justify-items: center;
+  align-self: stretch;
+  padding-bottom: 1px;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ink3) 70%, transparent);
+}
+
+.st-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 3px;
+}
+
+.st-day .wn {
+  position: relative;
+  font-size: calc(15px * var(--page-f));
+  line-height: calc(20px * var(--page-fl));
+}
+
+.st-col.off :is(.ww, .wn),
+.st-cell.off > .num {
+  color: var(--page-red, var(--work));
+}
+
+@media (hover: hover) {
+  button.st-col:hover,
+  .st-cell:hover,
+  .st-week:not(:disabled):hover,
+  .st-mini:not(:disabled):hover {
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--inset) 60%, transparent);
+  }
+}
+
+/* Месяц: число и клетка дня; чем больше сделано, тем гуще. */
+
+.st-month,
+.st-year,
+.st-avg {
+  --shade: var(--ink2);
+}
+
+:is(.st-month, .st-year, .st-avg).own {
+  --shade: var(--own);
+}
+
+:is(.st-month, .st-year, .st-avg).work {
+  --shade: var(--work);
+}
+
+.st-month {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+/* Средние стоят под теми же днями недели, что и в календаре. */
+.st-avg.under .st-cols {
+  width: 87.5%;
+}
+
+.st-week {
+  grid-column: 8;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font-size: calc(15px * var(--lk));
+  line-height: calc(20px * var(--page-fl));
+}
+
+.app.phone .st-week {
+  padding-top: 18px;
+}
+
+.app.wide .st-month .mw {
+  padding-left: 0;
+  text-align: center;
+}
+
+.st-hint {
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--lkh));
+}
+
+.st-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.app.wide .st-cell {
+  flex-direction: row;
+  justify-content: center;
+  gap: 7px;
+  padding-block: 4px;
+}
+
+.st-cell > .num {
+  position: relative;
+  min-width: 1.3em;
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+}
+
+.st-cell .st-shades {
+  width: 27px;
+  height: 27px;
+  color: var(--shade);
+}
+
+.st-shades .rim {
+  opacity: 0.38;
+}
+
+.st-cell.later .rim {
+  opacity: 0.16;
+}
+
+.st-shades .fill.l1 {
+  opacity: 0.26;
+}
+
+.st-shades .fill.l2 {
+  opacity: 0.46;
+}
+
+.st-shades .fill.l3 {
+  opacity: 0.7;
+}
+
+/* Штрихи редеют и бледнеют разом: четыре ступени видно и в маленькой клетке. */
+.st-shades .hatch.l1 {
+  opacity: 0.66;
+}
+
+.st-shades .hatch.l2 {
+  opacity: 0.8;
+}
+
+.st-avg .st-stack {
+  color: var(--shade);
+}
+
+.st-avg .st-col {
+  padding-block: 0;
+}
+
+/* Двенадцать месяцев — ровными рядами: по три, четыре или шесть. */
+.st-numbers {
+  container-type: inline-size;
+}
+
+.st-year {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+@container (min-width: 440px) {
+  .st-year {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 680px) {
+  .st-year {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.st-mini {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 5px 4px 7px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.st-mini:disabled {
+  opacity: 0.4;
+}
+
+.st-mini-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+}
+
+.st-mini-head .num {
+  color: var(--ink2);
+}
+
+.st-mini .st-shades {
+  width: 100%;
+  max-width: 150px;
+  color: var(--shade);
+  stroke-width: calc(var(--page-mark) * 0.5);
+}
+
+.st-mini .st-shades .rim {
+  stroke-width: calc(var(--page-mark) * 0.36);
+}
+
+/* Числа строками. */
+
+.st-figs {
+  margin: 0;
+  padding-top: 14px;
+}
+
+.st-figs > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--page-rule, var(--line));
+}
+
+.st-figs > div:last-child {
+  border-bottom: 1px solid var(--page-rule, var(--line));
+}
+
+.st-figs dt {
+  color: var(--ink2);
+}
+
+.st-figs :is(dt, dd) {
+  margin: 0;
+  font-size: calc(15px * var(--lk));
+  line-height: calc(21px * var(--lkh));
+}
+
+.st-figs dd {
+  text-align: right;
+}
+
+/* Привычки, метки, поездки: имя, полоска, число. */
+
+.st-row {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-of);
+  text-align: left;
+}
+
+.app.wide .st-row {
+  min-height: 36px;
+}
+
+.st-row.plainrow {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+
+.st-row .t {
+  overflow: hidden;
+  font-family: var(--page-font);
+  font-size: calc(var(--page-size) * 0.92);
+  font-weight: var(--page-weight);
+  line-height: calc(32px / var(--page-lz));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-row > .num {
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--page-fl));
+  white-space: nowrap;
+}
+
+.st-row .bar {
+  margin: 0;
+}
+
+.st-meter {
+  position: relative;
+  display: block;
+  height: 14px;
+  color: var(--own);
+}
+
+.st-meter.work {
+  color: var(--work);
+}
+
+.st-meter svg {
+  display: block;
+  min-width: 6px;
+}
+
+.st-meter.track::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 3px;
+}
+
+/* Правый лист: слова на линейках, даты на полях. Высота всего — в целых шагах, чтобы линейка не сбивалась. */
+
+.st-lines.rows {
+  --step: 32px;
+  --hk: 0.94;
+  flex: 1 0 auto;
+  padding-right: 18px;
+}
+
+.app.phone .st-lines.rows {
+  flex: none;
+  padding-right: 14px;
+  padding-inline-start: 0;
+}
+
+/* На телефоне на эти строки нажимают — они как на странице дня. */
+.app.phone .st-lines.roomy {
+  --step: 44px;
+  --hk: 1;
+  --head: 1;
+}
+
+.st-lines > section {
+  position: relative;
+}
+
+.st-title {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  height: calc(var(--step) * var(--head, 2));
+  padding: 0 0 5px calc(var(--gut) + 10px);
+}
+
+.st-title .sec {
+  margin: 0;
+}
+
+.st-title .btn.small {
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.app.phone .st-title .btn.small {
+  min-height: 44px;
+  margin-bottom: -5px;
+}
+
+.st-line,
+.st-group {
+  display: grid;
+  grid-template-columns: var(--gut) minmax(0, 1fr);
+  column-gap: 10px;
+  width: 100%;
+}
+
+.st-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page .st-lines .hand {
+  --ink-of: var(--own);
+  font-size: calc(var(--page-size) * var(--hk));
+  line-height: calc(var(--step) / var(--page-lz, 1));
+  overflow-wrap: anywhere;
+}
+
+.page .st-lines :is(.work .hand, .hand.work) {
+  --ink-of: var(--work);
+}
+
+.st-lines .hand small {
+  margin-left: 10px;
+  color: var(--ink2);
+  font-family: var(--num);
+  font-size: calc(13px * var(--lk));
+  font-weight: 400;
+  /* Другой шрифт в строке не раздвигает линейку. */
+  line-height: 0;
+  white-space: nowrap;
+}
+
+.st-line textarea.hand {
+  grid-column: 2;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  resize: none;
+}
+
+.st-inner,
+.st-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .st-open:hover .hand > span,
+  button.st-date:hover {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 4px;
+  }
+}
+
+.st-inner .hand {
+  color: var(--ink2);
+}
+
+.st-date {
+  align-self: start;
+  height: var(--step);
+  padding: 0 7px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font-size: calc(15px * var(--lkt));
+  line-height: var(--step);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.st-date small {
+  font-size: calc(12px * var(--lkt));
+}
+
+/* Строка списка на телефоне ниже пальца — нажимается с запасом. */
+.app.phone :is(button.st-date, .st-inner) {
+  position: relative;
+}
+
+.app.phone :is(button.st-date, .st-inner)::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--step) - 44px) / 2) 0;
 }
 
 /* ---------- Поиск ---------- */

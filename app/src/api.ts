@@ -157,6 +157,44 @@ export type Habit = {
 };
 export type NewHabit = Pick<Habit, 'text' | 'ink' | 'often' | 'remind' | 'goal'>;
 
+/** За сколько подводят итоги. */
+export type Term = 'week' | 'month' | 'year';
+/** Личное и рабочее порознь. */
+export type Both<T> = Record<Ink, T>;
+/** Дела за день: сделано, не сделано, ещё впереди, вычеркнуто. */
+export type Tally = { done: number; left: number; ahead: number; dropped: number };
+/** Дело в итогах: `main` — было главным, `moves` — сколько раз его переносили, `repeat` — это повтор. */
+export type StatLine = { id: string; day: Day; ink: Ink; text: string; main: boolean; moves: number; repeat: boolean };
+/** Написанное своими словами; `from` — первый день недели, месяца или года. */
+export type Words = { term: Term; from: Day; text: string };
+export type Stats = {
+  from: Day;
+  to: Day;
+  /** Самая ранняя страница, на которой что-то есть: дальше назад смотреть нечего. */
+  first: Day | null;
+  days: ({ day: Day; off: boolean } & Both<Tally>)[];
+  /** Такой же период раньше: сколько сделано и сколько было всего. Этот ещё идёт — за столько же дней. */
+  before: Both<[number, number]>;
+  /** Главные дела: сделано и всего. */
+  main: Both<[number, number]>;
+  /** Занято по часам, минут; `all` — пересечения личного и рабочего считаются один раз. */
+  busy: Both<number> & { all: number };
+  /** Сколько дел ушло на другой день хотя бы раз. */
+  moved: Both<number>;
+  /** Метки: сделано и всего. */
+  tags: ({ name: string } & Both<[number, number]>)[];
+  /** События на несколько дней. */
+  events: { id: string; day: Day; until: Day; ink: Ink; text: string }[];
+  /** Сделанное, по дням; за год — только главное. */
+  done: StatLine[];
+  /** Не сделанное на прошлых страницах; за год не перечисляется. */
+  left: StatLine[];
+  /** Ушедшее дальше этого периода и ещё не сделанное; `to` — где оно теперь (null — «Когда-нибудь»). */
+  later: (StatLine & { to: Day | null })[];
+  /** Своими словами: за этот период и за недели или месяцы внутри него. */
+  words: Words[];
+};
+
 /** Подошедшие слова: с какого знака и по какой, без него. */
 export type Spots = [number, number][];
 /** Найденная строка; `also` — слово нашлось не в тексте. */
@@ -252,6 +290,11 @@ const real = {
   /** Последний день; null — идёт дальше. */
   habitEnd: (id: string, until: Day | null) => call<Done>('habit_end', { id, until }),
   habitRemove: (id: string) => call<Done>('habit_remove', { id }),
+
+  // Итоги (`src-tauri/src/stats.rs`): за неделю, месяц или год, в которых стоит этот день.
+  stats: (term: Term, day: Day) => call<Stats>('stats', { term, day }),
+  /** Своими словами; пусто — убрать. `session` — всё написанное подряд возвращается одним «Вернуть». */
+  wordsSave: (words: Words, session: string | null) => call<Done>('words_save', { words, session }),
 
   // Фото (`src-tauri/src/photos.rs`).
   photoAdd: (line: string, photo: NewPhoto, session: string | null) => call<Done>('photo_add', { line, photo, session }),

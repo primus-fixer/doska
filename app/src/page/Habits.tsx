@@ -7,7 +7,8 @@ import { useDeskContext } from '../desk';
 import { amountOf, amountText, due, hasRun, isDone, partOf, runText } from '../habits';
 import { look, type Marks } from '../looks';
 import { Icon } from '../ui';
-import { calm, seeded } from './Strike';
+import { calm } from './Strike';
+import { seeded } from './seeded';
 
 /** Клетка: отмеченная — заштрихована, `part` — какая её часть. Штрихи у одной клетки всегда одни и те же. На бумаге знаки
  * свои — `marks`. */

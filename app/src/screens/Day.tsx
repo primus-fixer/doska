@@ -5,8 +5,9 @@ import type { Kind } from '../api';
 import { linesOf, usePage } from '../book';
 import { MONTHS, WEEKDAYS, dayMonth, monday, near, parts, weekday, type Day } from '../dates';
 import { useDeskContext, type Printed } from '../desk';
+import { busyText } from '../hours';
 import { HabitStrip } from '../page/Habits';
-import { Hours, busyText } from '../page/Hours';
+import { Hours } from '../page/Hours';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
 
@@ -21,19 +22,22 @@ export function PrintButton({ what }: { what: Printed }) {
   const desk = useDeskContext();
   const print = () => desk.openSheet({ type: 'print', what });
   if (!desk.wide) {
-    // При крупном шрифте на узком телефоне лупа сверху не помещается — поиск здесь.
+    // На узком телефоне и при крупном шрифте лупа и значок итогов сверху не помещаются — они здесь.
+    const seen = (button: string) => !!document.querySelector<HTMLElement>(`.datebtns ${button}`)?.offsetParent;
     const items = (): MenuItem[] =>
       what === 'day'
         ? [
-            ...(document.querySelector<HTMLElement>('.datebtns .find')?.offsetParent ? [] : [{ label: 'Поиск', icon: 'search', run: () => desk.go('search') }]),
+            ...(seen('.find') ? [] : [{ label: 'Поиск', icon: 'search', run: () => desk.go('search') }]),
             desk.layout === 'parts' ? { label: 'Одним списком', icon: 'lines', run: () => desk.setLayout('list') } : { label: 'По разделам', icon: 'parts', run: () => desk.setLayout('parts') },
             { label: 'Напечатать день', icon: 'print', run: print },
             { label: 'Поставить набор…', icon: 'calendar', run: desk.openSets },
             { label: 'Привычки', icon: 'habits', run: () => desk.openHabits(desk.day) },
+            { label: 'Итоги недели', icon: 'stats', run: () => desk.openStats('week', desk.day) },
           ]
         : [
             ...(desk.week === monday(desk.today) ? [] : [{ label: 'Эта неделя', icon: 'week', run: () => desk.setWeek(monday(desk.today)) }]),
             { label: 'Напечатать неделю', icon: 'print', run: print },
+            ...(desk.week > desk.today || seen('.stats-btn') ? [] : [{ label: 'Итоги недели', icon: 'stats', run: () => desk.openStats('week', desk.week) }]),
           ];
     return (
       <button type="button" className="icon-btn" aria-label="Ещё" aria-haspopup="menu" onClick={(e) => openMenu(e, 'Ещё', items())}>
@@ -44,6 +48,19 @@ export function PrintButton({ what }: { what: Printed }) {
   return (
     <button type="button" className="icon-btn" aria-label="Напечатать" title="Напечатать (Ctrl+P)" onClick={print}>
       <Icon name="print" size={21} />
+    </button>
+  );
+}
+
+/** Итоги недели или месяца — из их верхней строки; `text` — сколько сделано, если это видно рядом. У будущего итогов нет. */
+export function StatsButton({ term, day, text }: { term: 'week' | 'month'; day: Day; text?: string }) {
+  const desk = useDeskContext();
+  if (day > desk.today) return text ? <p className="sum">{text}</p> : null;
+  const label = `Итоги ${term === 'week' ? 'недели' : 'месяца'}`;
+  return (
+    <button type="button" className={text ? 'sum to-stats' : 'icon-btn stats-btn'} aria-label={text ? `${text}. ${label}` : label} title={`${label} (S)`} onClick={() => desk.openStats(term, day)}>
+      <Icon name="stats" size={text ? 18 : 21} stroke={2} />
+      {text}
     </button>
   );
 }

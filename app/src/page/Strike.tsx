@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import type { Line } from '../api';
 import { useDeskContext } from '../desk';
 import { look, lookVersion } from '../looks';
+import { seeded } from './seeded';
 
 /** Одна строка текста на экране: где начинается, где кончается и на какой высоте вести черту. */
 export type TextLine = { a: number; b: number; y: number };
@@ -15,17 +16,6 @@ export type StrikeApi = {
 };
 
 export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Случайные числа, одни и те же для одного номера. */
-export function seeded(text: string): () => number {
-  let h = 2166136261;
-  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x6d2b79f5;
-    const t = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
-  };
-}
 
 /** Чуть неровная линия от начала до конца строки; `wave` 0 — прямая. */
 export function strokePath({ a, b, y }: TextLine, seed: string, wave: number): string {

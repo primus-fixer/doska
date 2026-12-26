@@ -100,8 +100,8 @@
   padding: 12px 18px 0 14px;
 }
 
-/* В «Месяце» под листом нет ручек. */
-.look-paper .app.wide .main.flush:has(> .monthpage) {
+/* В «Месяце» и в «Итогах» под листом нет ручек. */
+.look-paper .app.wide .main.flush:has(> :is(.monthpage, .statpage)) {
   padding-bottom: 14px;
 }
 
@@ -129,11 +129,11 @@
   pointer-events: none;
 }
 
-.look-paper .app.wide .page:not(.spread, .weekpage)::after {
+.look-paper .app.wide .page:not(.spread, .weekpage, .statpage)::after {
   display: none;
 }
 
-.look-paper .app.wide .weekpage .datehead {
+.look-paper .app.wide :is(.weekpage, .statpage) .datehead {
   position: relative;
   z-index: 2;
   background: var(--bg);
@@ -225,7 +225,7 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips),
+[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .wsum, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips, .st-sum, .st-cols, .st-month, .st-year, .st-hint, .st-figs, .st-row, .st-part > .sec, .st-title, .st-line, .st-group),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
@@ -233,7 +233,7 @@
 }
 
 /* Наклонная цифра тоже выходит за край: без запаса маска её срезает. */
-[data-byhand] .hsum {
+[data-byhand] :is(.hsum, .st-row > .num, .st-figs dd) {
   padding-right: 4px;
 }
 
@@ -325,6 +325,35 @@
 [data-byhand] .date.range {
   font-size: calc(35px * var(--page-k));
   letter-spacing: 0;
+}
+
+/* «Итоги»: главное число крупнее — цифры у мела мельче печатных. */
+[data-byhand] .st-big {
+  font-size: calc(70px * var(--page-k));
+  line-height: calc(58px * var(--page-fl));
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+[data-byhand] .st-big small {
+  font-size: calc(34px * var(--page-k));
+}
+
+[data-byhand] .page .st-date,
+[data-byhand] .st-day .wn {
+  font-size: calc(20px * var(--page-k));
+}
+
+[data-byhand] .page :is(.st-date, .st-day, .st-col) :is(small, .ww) {
+  font-size: calc(17px * var(--page-k));
+}
+
+[data-byhand] .st-foot {
+  border-bottom-width: 2px;
+}
+
+[data-byhand] .page .st-title .btn.small svg {
+  stroke-width: 2.4;
 }
 
 /* Рамка набора и поле поиска — от руки. */
@@ -522,6 +551,7 @@
 }
 
 .look-board .app.wide .page.spread .leaf + .leaf,
+.look-board .app.wide .st-leaves > div + div,
 .look-board .wcol + .wcol {
   border-left: 2px solid var(--page-margin);
 }
@@ -564,6 +594,10 @@
 
 /* ---------- Минимализм ---------- */
 
+.look-plain .st-lines.rows {
+  --step: 28px;
+}
+
 .look-plain {
   --lh-css: 21px;
   --lh: calc(21px * var(--page-lz, 1));
@@ -604,6 +638,7 @@
 }
 
 .look-plain .app.wide .page.spread .leaf + .leaf,
+.look-plain .app.wide .st-leaves > div + div,
 .look-plain .wcol + .wcol {
   border-left: 1px solid var(--line);
 }
@@ -672,6 +707,7 @@
 
 .look-plain .today > .wdate .wn,
 .look-plain .wtab .wn:has(.halo),
+.look-plain :is(.st-day, .st-cell) .num:has(.halo),
 .look-plain .hd.today .wn,
 .look-plain .mday.today > .num {
   padding: 0 7px;

@@ -1,7 +1,8 @@
 // Страница дня для демо в браузере: то же, что делает ядро (`doska_core::book` и `edit`), но в памяти и проще — для
 // разработки экранов без Tauri. Настоящие правила — в ядре; расхождение — ошибка здесь.
-import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Written } from './api';
+import type { DaySum, Deleted, Done, Line, Mark, NewLine, Now, Pack, Page, Patch, Reading, Spot, SubEdit, Tag, Words, Written } from './api';
 import { add, clock as short, dayMonth, daysIn, diff, make, parts, toMin, weekday, whenText, type Day } from './dates';
+import { samplePast } from './demoPast';
 import { demoRead } from './demoRead';
 import { sample as photos, sampleHabits, type HabitRow } from './demoSamples';
 import { ruleText, type Rule } from './repeat';
@@ -10,10 +11,12 @@ type Item = Line & { order: number; gone?: number };
 type Trace = { line: string; day: Day; time: string | null; order: number };
 /** Серия повторов: правила по дням, с которых они действуют; `null` — дальше серии нет. */
 type Series = { id: string; base: Item; rules: [Day, Rule | null][] };
-export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean; habits: HabitRow[] };
+export type State = { items: Item[]; series: Series[]; traces: Trace[]; settled: Day | null; sets: Pack[]; tripOff: boolean; habits: HabitRow[]; words: Words[] };
 
 // `?now=2026-12-24T23:59:50` — открыть в другое время: посмотреть полночь или чужой день. Часы идут как обычно.
-const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('now');
+// `?past=0` — без прожитого года: только три прошлых дня.
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const asked = params.get('now');
 // Время не разобрать — как будто его и не называли.
 const shift = asked ? new Date(asked).getTime() - Date.now() || 0 : 0;
 const clock = () => new Date(Date.now() + shift);
@@ -122,8 +125,19 @@ const weekly = (d: number, text: string, more: Partial<Item>): Series => {
   return { id: base.id, base, rules: [[day(d), { every: 'week', days: [weekday(day(d)) + 1] }]] };
 };
 
-let S: State = { items: sample(), series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })], traces: [{ line: '', day: day(-3), time: null, order: 1.5 }], settled: null, sets: [TRIP, GUESTS], tripOff: false, habits: sampleHabits(T) };
-S.traces[0].line = S.items[7].id;
+const recent = sample();
+const past = params.get('past') === '0' ? null : samplePast(T, day(-4), day(-400), (d, text, more) => ({ ...row(null, text, more), day: d }));
+
+let S: State = {
+  items: [...recent, ...(past?.items ?? [])],
+  series: [weekly(0, 'Тренировка', { time: '18:30', dur: 90 })],
+  traces: [{ line: recent[7].id, day: day(-3), time: null, order: 1.5 }, ...(past?.traces ?? [])],
+  settled: past && day(-1),
+  sets: [TRIP, GUESTS],
+  tripOff: false,
+  habits: sampleHabits(T),
+  words: past?.words ?? [],
+};
 
 /* ---------- Повторы: строки появляются, когда на их день посмотрели ---------- */
 
@@ -205,6 +219,8 @@ export function act(session: string | null, f: () => void | Partial<Done>): Prom
   }
   const last = history[history.length - 1];
   if (!session || last?.session !== session) history.push({ n: ++count, session, was });
+  // Копия всех строк на каждое действие: сотни в памяти не нужны.
+  if (history.length > 80) history.shift();
   return Promise.resolve({ undo: history[history.length - 1].n, line: null, went: null, full: false, ...more });
 }
 

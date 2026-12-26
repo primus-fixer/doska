@@ -2,31 +2,10 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Line } from '../api';
 import { linesOf, usePage } from '../book';
-import { clock, span, toMin, toTime, type Day } from '../dates';
+import { clock, toTime, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { HALF, at, timed } from '../hours';
 import { HOUR, minText } from './gestures';
-
-const HALF = 30;
-/** На шкале — всё со временем, кроме следов и событий на несколько дней. */
-export const timed = (list: Line[]) => list.filter((l) => l.time && !l.moved && !l.until);
-/** Место времени на шкале, минут: ночные часы до начала дня (`start`) — после полуночи, в самом низу. */
-export const at = (time: string, start: number) => toMin(time) + (toMin(time) < start * 60 ? 1440 : 0);
-
-/** Занятое время, минут: пересечения считаются один раз, заметки — нет. */
-export function busy(list: Line[], start: number): number {
-  const spans = timed(list)
-    .filter((l) => l.kind !== 'note')
-    .map((l) => [at(l.time!, start), at(l.time!, start) + (l.dur ?? HALF)])
-    .sort((a, b) => a[0] - b[0]);
-  let sum = 0;
-  let end = 0;
-  for (const [a, b] of spans) {
-    sum += Math.max(0, b - Math.max(a, end));
-    end = Math.max(end, b);
-  }
-  return sum;
-}
-export const busyText = (list: Line[], start: number) => (busy(list, start) ? `Занято ${span(busy(list, start))}` : 'Время свободно');
 
 /** С какого часа и по какой идёт шкала: часы выбраны в настройках, но раннее и позднее дело — и сам поздний час — её
  * раздвигает. */

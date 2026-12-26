@@ -9,6 +9,7 @@ import { useDeskContext } from '../desk';
 import { dayWords, gridOf } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
+import { StatsButton } from './Day';
 import Habits from './Habits';
 import { Halo, covers, ribbonsOf } from './Week';
 
@@ -33,6 +34,7 @@ function MonthHead() {
       </h1>
       <div className="datebtns">
         {wide && back}
+        <StatsButton term="month" day={make(y, m, 1)} />
         <button type="button" className="icon-btn" aria-label="Предыдущий месяц" onClick={() => desk.page(-1)}>
           <Icon name="left" size={24} stroke={2} />
         </button>

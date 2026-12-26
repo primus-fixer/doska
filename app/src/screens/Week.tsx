@@ -9,7 +9,7 @@ import { useDeskContext } from '../desk';
 import { dayWords } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon } from '../ui';
-import { PrintButton, doneOf } from './Day';
+import { PrintButton, StatsButton, doneOf } from './Day';
 
 /** Высота строки на развороте: здесь работают мышью. */
 const STEP = 28;
@@ -55,19 +55,18 @@ export function ribbonsOf(pages: (Page | undefined)[]): Long[] {
 }
 export const covers = (r: Long, day: Day) => r.from <= day && day <= r.to;
 
+/** Сколько дел недели сделано и сколько их всего. */
+const doneIn = (week: Day, pages: (Page | undefined)[]) => pages.map((p, i) => doneOf(add(week, i), p)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+
 function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
   const desk = useDeskContext();
   const { week, wide, today } = desk;
-  const all = pages.map((p, i) => doneOf(add(week, i), p)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]], [0, 0]);
+  const all = doneIn(week, pages);
   return (
     <header className="datehead plainhead">
       <h1 className="date range num">{range(week, add(week, 6), !wide)}</h1>
       <div className="datebtns">
-        {wide && all[1] > 0 && (
-          <p className="sum">
-            Сделано {all[0]} из {all[1]}
-          </p>
-        )}
+        <StatsButton term="week" day={week} text={wide && all[1] > 0 ? `Сделано ${all[0]} из ${all[1]}` : undefined} />
         {week !== monday(today) && (
           <button type="button" className="btn small" onClick={() => desk.setWeek(monday(today))}>
             {wide ? 'Эта неделя' : 'Сейчас'}
@@ -201,6 +200,7 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
   }, [week, ready]);
   const ribbons = ribbonsOf(pages);
   const over = desk.drag?.over;
+  const sum = doneIn(week, pages);
   return (
     <div className="page weekpage">
       <WeekHead pages={pages} />
@@ -269,6 +269,17 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
             </section>
           );
         })}
+        {/* Неделя кончилась — её итоги. */}
+        {sum[1] > 0 && week <= today && (
+          <button type="button" className="wsum" onClick={() => desk.openStats('week', week)}>
+            <Icon name="stats" size={20} stroke={2} />
+            <span className="ww">Итоги недели</span>
+            <span className="wc num">
+              {sum[0]} из {sum[1]}
+            </span>
+            <Icon name="right" size={18} stroke={2} />
+          </button>
+        )}
         <section className="wsec" data-day="someday">
           <div className="wdh">
             <span className="wn" />

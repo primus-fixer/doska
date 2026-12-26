@@ -1,22 +1,23 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, isMobileApp, message, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot } from './api';
+import { api, isMobileApp, message, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot, type Term } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
 import { amountOf, amountText, isDone } from './habits';
 import type { StrikeApi } from './page/Strike';
 import type { Shots } from './photos';
+import { stepTerm, termOf } from './stats';
 
-export type Tab = 'day' | 'week' | 'month' | 'someday' | 'search' | 'settings';
-/** `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
+export type Tab = 'day' | 'week' | 'month' | 'someday' | 'stats' | 'search' | 'settings';
+/** `left` — недоделанное: с прошлых страниц или только за период, итоги которого открыты; `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
  * сколько сделано за день,
  * `photos` — снимки строки на весь экран (`back` — открыли из карточки, туда и вернуться). */
 export type Sheet =
   | { type: 'card'; id: string; fresh?: Line }
   | { type: 'pick'; id: string }
   | { type: 'jump' }
-  | { type: 'left' }
+  | { type: 'left'; term?: Term }
   | { type: 'keys' }
   | { type: 'set'; pack: Pack }
   | { type: 'pack'; pack: Pack | null }
@@ -131,6 +132,10 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
   const [picked, setPicked] = useState<Day>(today);
   /** «Месяц»: дела или сетка привычек. */
   const [grid, setGridState] = useState<'lines' | 'habits'>(() => (stored('doska.month', 'lines') === 'habits' ? 'habits' : 'lines'));
+  /** «Итоги»: за неделю, месяц или год, в которых стоит этот день; `came` — откуда их открыли. */
+  const [term, setTermState] = useState<Term>(() => (['month', 'year'] as Term[]).find((t) => t === stored('doska.term', 'week')) ?? 'week');
+  const [statDay, setStatDay] = useState<Day>(today);
+  const [came, setCame] = useState<Tab>('week');
   const [pen, setPenState] = useState<Ink>(() => (stored('doska.pen', 'own') === 'work' ? 'work' : 'own'));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -155,6 +160,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     setDay(today);
     setSeen(today);
     setPicked(today);
+    setStatDay(today);
     setWeek(monday(today));
     setMonth({ y: parts(today).y, m: parts(today).m });
   }, [today, day]);
@@ -335,6 +341,9 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     month,
     picked,
     grid,
+    term,
+    statDay,
+    came,
     pen,
     edit,
     drag,
@@ -376,6 +385,17 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setMonth({ y: parts(d).y, m: parts(d).m });
       desk.setGrid('habits');
     },
+    setTerm(t: Term) {
+      store('doska.term', t);
+      setTermState(t);
+    },
+    setStatDay,
+    /** Итоги недели, месяца или года, в которых стоит этот день. */
+    openStats(t: Term, d: Day) {
+      desk.go('stats');
+      desk.setTerm(t);
+      setStatDay(d);
+    },
     markHabit(h: Habit, d: Day, amount: Amount, key: string | null = null) {
       return desk.run(
         () => api.habitMark(h.id, d, amount, key),
@@ -395,6 +415,10 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setTab(next);
       setSheetState(null);
       if (next === 'someday') setShelf('list');
+      if (next === 'stats') {
+        setStatDay(today);
+        if (tab !== next) setCame(tab);
+      }
       // Нажали на раздел, который и так открыт, — вернулись к текущей неделе или месяцу.
       if (next === tab && next === 'week') setWeek(monday(today));
       if (next === tab && next === 'month') setMonth({ y: parts(today).y, m: parts(today).m });
@@ -416,7 +440,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setShelf('sets');
     },
     /** Открывает страницу, на которой стоит найденная строка, и показывает её. */
-    reveal(l: Line) {
+    reveal(l: Pick<Line, 'id' | 'day'>) {
       if (l.day) desk.openDay(l.day);
       else desk.go('someday');
       setViewState('list');
@@ -427,8 +451,9 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setTurn(n);
       setDay(add(day, n));
     },
-    /** Соседняя неделя или соседний месяц. */
+    /** Соседняя неделя, месяц или — в «Итогах» — ещё и год. Итогов будущего нет. */
     page(n: 1 | -1) {
+      if (tab === 'stats' && (n < 0 || termOf(term, statDay)[1] < today)) setStatDay([stepTerm(term, statDay, n), today].sort()[0]);
       if (tab === 'week') setWeek(add(week, 7 * n));
       else if (tab === 'month') setMonth((x) => stepMonth(x, n));
     },
@@ -593,7 +618,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     },
     /** «+» на полочке: чистая строка на том дне, что на экране, даже если пустого места не видно. */
     addHere() {
-      desk.add({ day, week: here.current ?? today, month: picked, someday: null, search: today, settings: today }[tab]);
+      desk.add({ day, week: here.current ?? today, month: picked, someday: null, stats: today, search: today, settings: today }[tab]);
     },
     /** Нажали на пустой час: на компьютере строка появляется в списке, на телефоне открывается карточка. */
     addAt(to: Day, min: number) {

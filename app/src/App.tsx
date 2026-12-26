@@ -16,6 +16,7 @@ import MonthScreen from './screens/Month';
 import SearchScreen from './screens/Search';
 import Settings from './screens/Settings';
 import SomedayScreen from './screens/Someday';
+import StatsScreen from './screens/Stats';
 import WeekScreen from './screens/Week';
 import { CardSheet } from './sheets/Card';
 import { CountSheet } from './sheets/Count';
@@ -27,7 +28,8 @@ import { PackSheet, SetSheet } from './sheets/Sets';
 import { PrintSheet } from './print/Print';
 import { Icon, NAME, NAME_ACC } from './ui';
 
-/** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. Поиск на телефоне открывает лупа на странице дня. */
+/** Разделы: на телефоне — нижняя панель, на компьютере — меню слева. Поиск на телефоне открывает лупа на странице дня, итоги —
+ * значок в «Неделе» и «Месяце». */
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'day', label: 'Сегодня', icon: 'day' },
   { id: 'week', label: 'Неделя', icon: 'week' },
@@ -35,6 +37,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'someday', label: 'Когда-нибудь', icon: 'someday' },
   { id: 'settings', label: 'Настройки', icon: 'settings' },
 ];
+const STATS = { id: 'stats' as Tab, label: 'Итоги', icon: 'stats' };
 const SEARCH = { id: 'search' as Tab, label: 'Поиск', icon: 'search' };
 
 const KEYS: KeyGroup[] = [
@@ -45,6 +48,7 @@ const KEYS: KeyGroup[] = [
       [keyHint('T'), 'Сегодня'],
       [keyHint('W'), 'Неделя'],
       [keyHint('M'), 'Месяц'],
+      [keyHint('S'), 'Итоги'],
       [keyHint('/'), 'Поиск по всем страницам'],
     ],
   },
@@ -367,7 +371,7 @@ export default function App() {
 
   // Клавиши — по месту на клавиатуре, а не по букве.
   const free = !desk.sheet && !locked && !pinFlow;
-  const turn = (n: 1 | -1) => (desk.tab === 'day' ? desk.flip(n) : desk.tab === 'week' || desk.tab === 'month' ? desk.page(n) : false);
+  const turn = (n: 1 | -1) => (desk.tab === 'day' ? desk.flip(n) : ['week', 'month', 'stats'].includes(desk.tab) ? desk.page(n) : false);
   useKeys(
     {
       ArrowLeft: () => turn(-1),
@@ -375,9 +379,10 @@ export default function App() {
       KeyT: () => desk.go('day'),
       KeyW: () => desk.go('week'),
       KeyM: () => desk.go('month'),
+      KeyS: () => desk.go('stats'),
       KeyH: () => desk.openHabits(desk.tab === 'day' ? desk.day : desk.today),
       KeyN: () => {
-        if (['settings', 'month', 'search'].includes(desk.tab)) desk.go('day');
+        if (['settings', 'month', 'stats', 'search'].includes(desk.tab)) desk.go('day');
         if (desk.tab === 'someday') desk.setShelf('list');
         desk.add(desk.tab === 'day' ? desk.day : desk.tab === 'someday' ? null : desk.today);
       },
@@ -469,7 +474,7 @@ export default function App() {
       else if (document.querySelector('.ctx-menu')) window.dispatchEvent(new Event('blur'));
       else if (desk.sheet) desk.back();
       else if (desk.edit) desk.commit();
-      else desk.go('day');
+      else desk.go(desk.tab === 'stats' ? desk.came : 'day');
     },
     !locked && (!!pinFlow || !!desk.sheet || !!desk.edit || !home),
   );
@@ -482,16 +487,18 @@ export default function App() {
   const writing = tab === 'day' || tab === 'week' || (tab === 'someday' && desk.shelf === 'list') || (tab === 'month' && !wide && desk.grid === 'lines');
   const over = drag?.over;
   const shelf = over?.end && over.day === null;
+  // Своего места внизу у итогов нет: горит раздел, из которого их открыли.
+  const at = tab === 'stats' && !wide ? desk.came : tab;
   const item = (t: typeof SEARCH, cls: string, size: number) => (
     <button
       key={t.id}
       type="button"
-      className={`${cls}${tab === t.id ? ' on' : ''}${t.id === 'someday' && shelf ? ' hit' : ''}`}
+      className={`${cls}${at === t.id ? ' on' : ''}${t.id === 'someday' && shelf ? ' hit' : ''}`}
       data-drop={t.id === 'someday' ? 'someday' : undefined}
       aria-current={tab === t.id ? 'page' : undefined}
       onClick={() => desk.go(t.id)}
     >
-      <Icon name={t.icon} size={size} stroke={tab === t.id && size > 20 ? 2 : 1.75} />
+      <Icon name={t.icon} size={size} stroke={at === t.id && size > 20 ? 2 : 1.75} />
       <span>{t.label}</span>
     </button>
   );
@@ -520,6 +527,7 @@ export default function App() {
   else if (tab === 'week') body = <WeekScreen />;
   else if (tab === 'month') body = <MonthScreen />;
   else if (tab === 'someday') body = <SomedayScreen />;
+  else if (tab === 'stats') body = <StatsScreen />;
   else if (tab === 'search') body = <SearchScreen />;
   else body = <DayScreen />;
 
@@ -530,7 +538,7 @@ export default function App() {
           {wide && (
             <aside className="side" aria-label="Разделы">
               <p className="wordmark num">{NAME}</p>
-              {[...TABS.slice(0, 4), SEARCH].map((t) => item(t, 'navitem', 20))}
+              {[...TABS.slice(0, 4), STATS, SEARCH].map((t) => item(t, 'navitem', 20))}
               <span className="side-gap" />
               {item(TABS[4], 'navitem', 20)}
             </aside>
@@ -555,7 +563,7 @@ export default function App() {
         {!locked && sheet?.type === 'card' && <CardSheet key={sheet.id} id={sheet.id} fresh={sheet.fresh} />}
         {!locked && sheet?.type === 'pick' && <PickSheet key={sheet.id} id={sheet.id} />}
         {!locked && sheet?.type === 'jump' && <JumpSheet />}
-        {!locked && sheet?.type === 'left' && <LeftSheet />}
+        {!locked && sheet?.type === 'left' && <LeftSheet term={sheet.term} />}
         {!locked && sheet?.type === 'set' && <SetSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'pack' && <PackSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'habit' && <HabitSheet key={sheet.id} id={sheet.id} text={sheet.text} />}
