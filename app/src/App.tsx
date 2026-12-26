@@ -7,6 +7,7 @@ import { DeskContext, useDesk, useDeskContext, type Desk, type Tab, type Toast }
 import { tintBars, watchKeyboard } from './fit';
 import { applyLook, loadPrefs, type LookPrefs } from './looks';
 import { outsideStyle } from './looks/outside';
+import { FilterSheet, FilterSide } from './page/Filter';
 import { useGestures, type GestureOptions } from './page/gestures';
 import { keepFocus } from './page/Line';
 import { Tray } from './page/Tray';
@@ -20,7 +21,7 @@ import StatsScreen from './screens/Stats';
 import WeekScreen from './screens/Week';
 import { CardSheet } from './sheets/Card';
 import { CountSheet } from './sheets/Count';
-import { JumpSheet, PickSheet } from './sheets/Days';
+import { JumpSheet, PickSheet, SpanSheet } from './sheets/Days';
 import { HabitSheet } from './sheets/Habit';
 import { PhotosView, hasCamera } from './sheets/Photos';
 import { LeftSheet } from './sheets/Left';
@@ -67,6 +68,7 @@ const KEYS: KeyGroup[] = [
     title: 'Ещё',
     rows: [
       [keyHint('H'), 'Привычки'],
+      [keyHint('F'), 'Фильтр'],
       [keyHint('Ctrl+P'), 'Печать дня или недели'],
       [keyHint('Ctrl+V'), 'Снимок из буфера — в строку или на страницу'],
       [keyHint('?'), 'Эта подсказка'],
@@ -181,6 +183,8 @@ export default function App() {
   const [guess, setGuessState] = useState(() => stored('doska.guess', '1') !== '0');
   const wide = useWide();
   const screen = useRef<HTMLDivElement>(null);
+  /** Сколько раз фильтр открывали клавишей. */
+  const [asked, setAsked] = useState(0);
 
   const setPrefs = (p: Partial<LookPrefs>) => {
     const next = { ...prefs, ...p };
@@ -380,6 +384,11 @@ export default function App() {
       KeyW: () => desk.go('week'),
       KeyM: () => desk.go('month'),
       KeyS: () => desk.go('stats'),
+      KeyF: () => {
+        if (desk.tab === 'settings') desk.go('day');
+        if (wide) setAsked((n) => n + 1);
+        else desk.openSheet({ type: 'filter' });
+      },
       KeyH: () => desk.openHabits(desk.tab === 'day' ? desk.day : desk.today),
       KeyN: () => {
         if (['settings', 'month', 'stats', 'search'].includes(desk.tab)) desk.go('day');
@@ -539,6 +548,7 @@ export default function App() {
             <aside className="side" aria-label="Разделы">
               <p className="wordmark num">{NAME}</p>
               {[...TABS.slice(0, 4), STATS, SEARCH].map((t) => item(t, 'navitem', 20))}
+              {ready && desk.today && tab !== 'settings' && <FilterSide asked={asked} />}
               <span className="side-gap" />
               {item(TABS[4], 'navitem', 20)}
             </aside>
@@ -563,6 +573,8 @@ export default function App() {
         {!locked && sheet?.type === 'card' && <CardSheet key={sheet.id} id={sheet.id} fresh={sheet.fresh} />}
         {!locked && sheet?.type === 'pick' && <PickSheet key={sheet.id} id={sheet.id} />}
         {!locked && sheet?.type === 'jump' && <JumpSheet />}
+        {!locked && sheet?.type === 'span' && <SpanSheet />}
+        {!locked && sheet?.type === 'filter' && <FilterSheet />}
         {!locked && sheet?.type === 'left' && <LeftSheet term={sheet.term} />}
         {!locked && sheet?.type === 'set' && <SetSheet pack={sheet.pack} />}
         {!locked && sheet?.type === 'pack' && <PackSheet pack={sheet.pack} />}

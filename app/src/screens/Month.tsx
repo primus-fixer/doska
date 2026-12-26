@@ -6,6 +6,7 @@ import { linesOf, usePages } from '../book';
 import type { Line } from '../api';
 import { MONTH_NAMES, SHORT, dayMonth, diff, make, parts, plural, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { FilterButton, FilterStrip } from '../page/Filter';
 import { dayWords, gridOf } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon, Seg } from '../ui';
@@ -52,7 +53,12 @@ function MonthHead() {
         ]}
         onChange={desk.setGrid}
       />
-      {!wide && back}
+      {!wide && (
+        <div className="monthtools">
+          {back}
+          <FilterButton />
+        </div>
+      )}
     </header>
   );
 }
@@ -73,7 +79,8 @@ function MonthLines() {
   const { month, today, wide } = desk;
   const { y, m } = month;
   const grid = gridOf(y, m);
-  const pages = usePages(grid);
+  const full = usePages(grid);
+  const pages = full.map(desk.show);
   const box = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(3);
   useLayoutEffect(() => {
@@ -145,6 +152,7 @@ function MonthLines() {
 
   return (
     <>
+      <FilterStrip hidden={desk.hidden(full.filter((_, i) => parts(grid[i]).m === m))} />
       <div className="mgrid" data-pager ref={box}>
         {SHORT.map((w) => (
           <span key={w} className="mw" aria-hidden="true">

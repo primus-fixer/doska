@@ -36,7 +36,9 @@ export function Hours({ day }: { day: Day }) {
   const box = useRef<HTMLDivElement>(null);
   const all = linesOf(page);
   const list = timed(all);
-  const loose = all.filter((l) => !l.time && l.kind === 'task' && !l.state && !l.moved);
+  // Скрытое фильтром на шкале остаётся бледным местом без слов: время занято.
+  const seen = new Set(linesOf(desk.show(page)).map((l) => l.id));
+  const loose = all.filter((l) => seen.has(l.id)).filter((l) => !l.time && l.kind === 'task' && !l.state && !l.moved);
   const start = desk.now?.start ?? 0;
   const nowMin = desk.now && day === desk.today ? at(desk.now.time, start) : null;
   const [from, to] = hoursOf(list, desk.now?.hours, start, nowMin);
@@ -82,7 +84,10 @@ export function Hours({ day }: { day: Day }) {
               <span className="num">{(from + i) % 24}:00</span>
             </div>
           ))}
-          {lanes(list, start).map(({ line, a, b, lane, of }) => (
+          {lanes(list, start).map(({ line, a, b, lane, of }) =>
+            !seen.has(line.id) ? (
+              <div key={line.id} className="blk shut" title="Занято: скрыто фильтром" style={{ top: y(a), height: y(b) - y(a) - 2, '--lane': lane, '--of': of } as CSSProperties} />
+            ) : (
             <div
               key={line.id}
               data-id={line.id}
@@ -102,7 +107,8 @@ export function Hours({ day }: { day: Day }) {
               )}
               <i className="blk-grip" aria-hidden="true" />
             </div>
-          ))}
+            ),
+          )}
           {over?.min !== undefined && over.day === day && (
             <div className="aim" style={{ top: y(over.min) }}>
               <span className="num">{minText(over.min)}</span>

@@ -118,6 +118,11 @@
   line-height: 1.6;
 }
 
+.pw-only {
+  margin-left: 4mm;
+  font-weight: 400;
+}
+
 .pp-body {
   position: relative;
   display: flex;

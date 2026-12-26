@@ -6,6 +6,7 @@ import type { Line, Page } from '../api';
 import { linesOf, usePages } from '../book';
 import { SHORT, WEEKDAYS, add, dayMonth, monday, parts, plural, range, weekday, type Day } from '../dates';
 import { useDeskContext } from '../desk';
+import { FilterButton, FilterStrip } from '../page/Filter';
 import { dayWords } from '../page/MiniMonth';
 import { Rows } from '../page/Rows';
 import { Icon } from '../ui';
@@ -66,7 +67,8 @@ function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
     <header className="datehead plainhead">
       <h1 className="date range num">{range(week, add(week, 6), !wide)}</h1>
       <div className="datebtns">
-        <StatsButton term="week" day={week} text={wide && all[1] > 0 ? `Сделано ${all[0]} из ${all[1]}` : undefined} />
+        {/* На телефоне здесь фильтр, а итоги — строкой в конце недели и в «Ещё». */}
+        {wide ? <StatsButton term="week" day={week} text={all[1] > 0 ? `Сделано ${all[0]} из ${all[1]}` : undefined} /> : <FilterButton />}
         {week !== monday(today) && (
           <button type="button" className="btn small" onClick={() => desk.setWeek(monday(today))}>
             {wide ? 'Эта неделя' : 'Сейчас'}
@@ -85,7 +87,9 @@ function WeekHead({ pages }: { pages: (Page | undefined)[] }) {
   );
 }
 
-function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] }) {
+type Props = { days: Day[]; pages: (Page | undefined)[]; hidden: number };
+
+function WeekSpread({ days, pages, hidden }: Props) {
   const desk = useDeskContext();
   const { today } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -172,6 +176,7 @@ function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] 
   return (
     <div className="page weekpage">
       <WeekHead pages={pages} />
+      <FilterStrip hidden={hidden} />
       <div className="weekgrid" ref={box}>
         {leaf([0, 1, 2])}
         {leaf([3, 4, 5, 6])}
@@ -180,7 +185,7 @@ function WeekSpread({ days, pages }: { days: Day[]; pages: (Page | undefined)[] 
   );
 }
 
-function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] }) {
+function WeekList({ days, pages, hidden }: Props) {
   const desk = useDeskContext();
   const { today, week, here } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -204,6 +209,7 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
   return (
     <div className="page weekpage">
       <WeekHead pages={pages} />
+      <FilterStrip hidden={hidden} />
       <div className="wstrip" data-pager role="group" aria-label="Дни недели">
         {days.map((d, i) => {
           const list = linesOf(pages[i]).filter((l) => !l.moved && l.kind !== 'note' && !l.until);
@@ -293,9 +299,10 @@ function WeekList({ days, pages }: { days: Day[]; pages: (Page | undefined)[] })
 }
 
 export default function WeekScreen() {
-  const { week, wide } = useDeskContext();
+  const { week, wide, show, hidden } = useDeskContext();
   const days = week ? Array.from({ length: 7 }, (_, i) => add(week, i)) : [];
-  const pages = usePages(days);
+  const full = usePages(days);
   if (!week) return null;
-  return wide ? <WeekSpread days={days} pages={pages} /> : <WeekList days={days} pages={pages} />;
+  const props = { days, pages: full.map(show), hidden: hidden(full) };
+  return wide ? <WeekSpread {...props} /> : <WeekList {...props} />;
 }

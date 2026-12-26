@@ -1,9 +1,9 @@
 // Итоги для демо в браузере — по тем же страницам, что на экране (в приложении их считает ядро).
-import type { Both, Done, Ink, Line, Page, StatLine, Stats, Tally, Term, Words } from './api';
+import type { Both, Done, Ink, Line, Page, StatAsk, StatLine, Stats, Tally, Term, Words } from './api';
 import { act, demoBook, live, state, today } from './demoBook';
 import { add, diff, type Day } from './dates';
+import { fits, forStats } from './filter';
 import { busy } from './hours';
-import { stepTerm, termOf } from './stats';
 
 const both = <T,>(f: (ink: Ink) => T): Both<T> => ({ own: f('own'), work: f('work') });
 const daysOf = (from: Day, to: Day) => Array.from({ length: diff(from, to) + 1 }, (_, i) => add(from, i));
@@ -12,14 +12,16 @@ const isTask = (l: Line) => l.kind === 'task' && !l.moved;
 const isDone = (l: Line) => l.state === 'done';
 
 export const demoStats = {
-  stats: async (term: Term, day: Day): Promise<Stats> => {
-    const [from, to] = termOf(term, day);
+  stats: async ({ term, from, to, before: [a, b], filter }: StatAsk): Promise<Stats> => {
     const now = today();
     const { start } = await demoBook.now();
-    const pages = await demoBook.pages(daysOf(from, to));
-    // Прошлый такой же период, а если этот ещё идёт — по тот же день: недели, месяца или года.
-    const [a, b] = termOf(term, stepTerm(term, from, -1));
-    const before = await demoBook.pages(daysOf(a, to >= now ? stepTerm(term, now, -1) : b));
+    const of = forStats(filter);
+    const mine = (l: Line) => fits(l, of);
+    const read = async (days: Day[]) => (await demoBook.pages(days)).map((p): Page => ({ ...p, spans: p.spans.filter(mine), top: p.top.filter(mine), rest: p.rest.filter(mine) }));
+    const pages = await read(daysOf(from, to));
+    const before = await read(daysOf(a, b));
+    /** Много дней — перечисляется только главное. */
+    const long = diff(from, to) > 61;
 
     const all = pages.flatMap((p) => linesIn(p).filter((l) => !l.until && l.day === p.day));
     const tasks = all.filter(isTask);
@@ -42,6 +44,7 @@ export const demoStats = {
     const dated = live().flatMap((l) => l.day ?? []).sort();
     const hours = (list: Line[]) => pages.reduce((sum, p) => sum + busy(list.filter((l) => l.day === p.day), start), 0);
     return {
+      term,
       from,
       to,
       first: dated[0] ?? null,
@@ -52,9 +55,9 @@ export const demoStats = {
       moved: both((ink) => gone.filter((l) => l.ink === ink).length),
       tags: [...tags].map(([name, list]) => ({ name, ...both((ink) => count(list, ink)) })).sort((x, y) => y.own[1] + y.work[1] - x.own[1] - x.work[1] || (x.name < y.name ? -1 : 1)),
       events: spans.map((l) => ({ id: l.id, day: l.day!, until: l.until!, ink: l.ink, text: l.text })).sort((x, y) => (x.day < y.day ? -1 : 1)),
-      done: tasks.filter((l) => isDone(l) && (term !== 'year' || l.top)).map(brief),
-      left: term === 'year' ? [] : tasks.filter((l) => !l.state && l.day! < now).map(brief),
-      later: term === 'year' ? [] : gone.flatMap((l) => {
+      done: tasks.filter((l) => isDone(l) && (!long || l.top)).map(brief),
+      left: long ? [] : tasks.filter((l) => !l.state && l.day! < now).map(brief),
+      later: long ? [] : gone.flatMap((l) => {
         const it = live().find((x) => x.id === l.id)!;
         return !it.state && (!it.day || it.day > to) ? [{ ...brief(l), to: it.day }] : [];
       }),
@@ -73,5 +76,6 @@ export const demoStats = {
 const inside = (w: Words, term: Term, from: Day, to: Day): boolean => {
   if (w.term === term) return w.from === from;
   const at = w.term === 'week' ? add(w.from, 3) : w.from;
-  return ({ week: '', month: 'week', year: 'month' }[term] as string) === w.term && from <= at && at <= to;
+  const part = { week: '', month: 'week', year: 'month', days: diff(from, to) > 61 ? 'month' : 'week' }[term];
+  return part === w.term && from <= at && at <= to;
 };

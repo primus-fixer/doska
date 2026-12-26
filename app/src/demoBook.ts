@@ -254,7 +254,7 @@ function byDay(): (d: Day | null) => Item[] {
 function page(d: Day | null, on = (grow(d), byDay())): Page {
   const traces = S.traces
     .filter((t) => t.day === d)
-    .flatMap((t) => S.items.filter((i) => i.id === t.line && !i.gone && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', tags: [], subs: [], photos: [], order: t.order })));
+    .flatMap((t) => S.items.filter((i) => i.id === t.line && !i.gone && i.day !== d).map((i): Item => ({ ...i, day: d, until: null, time: t.time, dur: null, zoned: null, state: null, top: 0, moved: { to: i.day }, note: '', subs: [], photos: [], order: t.order })));
   const all = [...on(d), ...traces].sort(byOrder);
   const spans = all.filter((i) => i.until);
   const top = all.filter((i) => i.top && !i.until).sort((a, b) => a.top - b.top);
@@ -382,7 +382,7 @@ export const demoBook = {
       const r = demoRead(w.text, today(), w.how);
       if (!r.text) Object.assign(r, { ...demoRead('', today(), w.how), text: w.text });
       const ink = r.ink ?? w.how.pen;
-      if (w.new) S.items.push(row(null, r.text, { id: w.id, day: page, ink: w.new.ink, kind: w.new.kind, time: w.new.time ?? null, dur: w.new.dur ?? null, top: w.new.top && page ? free(page) : 0, order: w.new.after ? orderAt(page, nextAfter(page, w.new.after), w.id) : lastOrder() }));
+      if (w.new) S.items.push(row(null, r.text, { id: w.id, day: page, ink: w.new.ink, kind: w.new.kind, time: w.new.time ?? null, dur: w.new.dur ?? null, tags: w.new.tags ?? [], top: w.new.top && page ? free(page) : 0, order: w.new.after ? orderAt(page, nextAfter(page, w.new.after), w.id) : lastOrder() }));
       if (r.day && r.day !== page && !r.repeat) send([w.id], r.day, 'end', w.how.was !== null);
       const tags = r.tags.length ? { tags: [...get(w.id).tags, ...r.tags] } : {};
       change(w.id, { text: r.text, ink, ...(r.kind && { kind: r.kind }), ...(r.time && { time: r.time, zone: null }), ...(r.dur && { dur: r.dur }), ...tags }, w.next);

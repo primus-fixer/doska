@@ -1,16 +1,18 @@
 // Что происходит на экране: какой раздел и день открыт, что пишут, что тащат, какое окно открыто. Записи — в book.ts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { store, stored } from '@primus-fixer/kit/ui';
-import { api, isMobileApp, message, type Amount, type Done, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Part, type Patch, type Read, type Reading, type Spot, type Term } from './api';
+import { api, isMobileApp, message, type Amount, type Done, type Filter, type Habit, type Ink, type Kind, type Line, type Mark, type NewLine, type Pack, type Page, type Part, type Patch, type Read, type Reading, type Spot, type Term } from './api';
 import * as book from './book';
 import { add, diff, monday, parts, stepMonth, toTime, whenText, type Day } from './dates';
+import { NO_FILTER, bornAs, isOn, sift } from './filter';
 import { amountOf, amountText, isDone } from './habits';
 import type { StrikeApi } from './page/Strike';
 import type { Shots } from './photos';
-import { stepTerm, termOf } from './stats';
+import { stepRange, stepTerm, termOf, type Range } from './stats';
 
 export type Tab = 'day' | 'week' | 'month' | 'someday' | 'stats' | 'search' | 'settings';
-/** `left` — недоделанное: с прошлых страниц или только за период, итоги которого открыты; `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
+/** `left` — недоделанное: с прошлых страниц или только за период, итоги которого открыты; `span` — выбрать свои дни для
+ * итогов; `filter` — фильтр на телефоне; `set` — поставить набор на дни, `pack` — новый набор или правка прежнего, `habit` — привычка (`null` — новая), `count` —
  * сколько сделано за день,
  * `photos` — снимки строки на весь экран (`back` — открыли из карточки, туда и вернуться). */
 export type Sheet =
@@ -18,6 +20,8 @@ export type Sheet =
   | { type: 'pick'; id: string }
   | { type: 'jump' }
   | { type: 'left'; term?: Term }
+  | { type: 'span' }
+  | { type: 'filter' }
   | { type: 'keys' }
   | { type: 'set'; pack: Pack }
   | { type: 'pack'; pack: Pack | null }
@@ -113,6 +117,8 @@ function applied(l: Line, text: string, r: Read | null): Line | null {
   return { ...l, ...time, text: r.text, ink: r.ink ?? l.ink, kind: r.kind ?? l.kind, dur: r.dur ?? l.dur, tags: [...l.tags, ...r.tags] };
 }
 
+const NOTHING: ReadonlySet<string> = new Set();
+
 export type Desk = ReturnType<typeof useDesk>;
 
 /** `guess` — подсказывать ли цвет по словам. */
@@ -136,6 +142,11 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
   const [term, setTermState] = useState<Term>(() => (['month', 'year'] as Term[]).find((t) => t === stored('doska.term', 'week')) ?? 'week');
   const [statDay, setStatDay] = useState<Day>(today);
   const [came, setCame] = useState<Tab>('week');
+  /** Свои дни: с какого по какой. */
+  const [span, setSpan] = useState<Range | null>(null);
+  /** Фильтр — один на все экраны; `kept` — строки, которых при нём коснулись: они не пропадают под рукой. */
+  const [filter, setFilterState] = useState<Filter>(NO_FILTER);
+  const [kept, setKept] = useState<ReadonlySet<string>>(NOTHING);
   const [pen, setPenState] = useState<Ink>(() => (stored('doska.pen', 'own') === 'work' ? 'work' : 'own'));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -164,6 +175,14 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     setWeek(monday(today));
     setMonth({ y: parts(today).y, m: parts(today).m });
   }, [today, day]);
+
+  // Новый день начинается без фильтра: утром видно всё.
+  const lived = useRef(today);
+  useEffect(() => {
+    if (lived.current && today !== lived.current) setFilterState(NO_FILTER);
+    lived.current = today;
+  }, [today]);
+  const keep = (id: string) => isOn(filter) && setKept((k) => (k.has(id) ? k : new Set(k).add(id)));
 
   // Соседние страницы — заранее, чтобы перелистывалось сразу.
   useEffect(() => {
@@ -237,6 +256,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
 
   /** Строка стала повтором, и номер у неё другой: следующая, которую уже пишут, остаётся под ней, а карточка — с ней. */
   const follow = (was: string, id: string) => {
+    keep(id);
     if (session.current?.after === was) session.current.after = id;
     setEdit((e) => e && { ...e, hold: e.hold.map((x) => (x === was ? id : x)) });
     setSheetState((x) => (x && 'id' in x && x.id === was ? { ...x, id } : x));
@@ -303,19 +323,22 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       dirty: false,
       touched: false,
       // Цвет подсказывают только новой строке; в готовой понимаются только новые слова.
-      how: { was: saved ? line.text : null, skip: [], pen: line.ink, guess: guess && !saved, typing: false },
+      // Смотрят только личное или только рабочее — таким и пишут.
+      how: { was: saved ? line.text : null, skip: [], pen: line.ink, guess: guess && !saved && !filter.ink, typing: false },
       got: null,
       turn: 0,
       patch: null,
       undo: null,
       timers: [],
     };
+    keep(line.id);
     const hold = saved ? above(on, line.id) : after ? [...above(on, after), after] : above(on, null);
     setEdit({ id: line.id, day: on, draft: saved ? null : line, empty: !line.text, hold, got: null, bare: false, part: line.kind });
   };
 
   /** Правка готовой строки одним движением. У повтора — только у этого дня, а сообщение предлагает то же у следующих. */
   const alter = async (l: Line, run: (next: boolean, key: string) => Promise<Done>, words: { text?: string; open?: () => void; once?: boolean } = {}, local?: () => void) => {
+    keep(l.id);
     try {
       const { undo } = await book.act(() => run(false, `one-${l.id}-${Date.now()}`), local);
       if (undo === null) return;
@@ -342,8 +365,11 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     picked,
     grid,
     term,
-    statDay,
     came,
+    /** За какие дни итоги. */
+    range: (term === 'days' ? (span ?? [today, today]) : termOf(term, statDay || today)) as Range,
+    span,
+    filter,
     pen,
     edit,
     drag,
@@ -385,16 +411,36 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setMonth({ y: parts(d).y, m: parts(d).m });
       desk.setGrid('habits');
     },
-    setTerm(t: Term) {
+    setTerm(t: Exclude<Term, 'days'>) {
       store('doska.term', t);
       setTermState(t);
     },
     setStatDay,
     /** Итоги недели, месяца или года, в которых стоит этот день. */
-    openStats(t: Term, d: Day) {
+    openStats(t: Exclude<Term, 'days'>, d: Day) {
       desk.go('stats');
       desk.setTerm(t);
       setStatDay(d);
+    },
+    /** Итоги за свои дни. */
+    openSpan(r: Range) {
+      desk.go('stats');
+      setSpan(r);
+      setTermState('days');
+    },
+    /** Меняет фильтр: выбрали личное или рабочее — в руке та же ручка. */
+    setFilter(p: Partial<Filter>) {
+      desk.commit();
+      setFilterState((f) => ({ ...f, ...p }));
+      setKept(NOTHING);
+      if (p.ink) setPenState(p.ink);
+    },
+    /** Страница под фильтром. */
+    show: (p: Page | undefined) => p && sift(p, filter, kept),
+    /** Сколько строк на этих страницах скрыто. */
+    hidden(pages: (Page | undefined)[]): number {
+      const ids = (list: (Page | undefined)[]) => new Set(list.flatMap((p) => book.linesOf(p).map((l) => `${l.id} ${l.moved ? p!.day : ''}`))).size;
+      return isOn(filter) ? ids(pages) - ids(pages.map(desk.show)) : 0;
     },
     markHabit(h: Habit, d: Day, amount: Amount, key: string | null = null) {
       return desk.run(
@@ -418,7 +464,9 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       if (next === 'stats') {
         setStatDay(today);
         if (tab !== next) setCame(tab);
+        else if (term === 'days') setTermState('week');
       }
+      setKept(NOTHING);
       // Нажали на раздел, который и так открыт, — вернулись к текущей неделе или месяцу.
       if (next === tab && next === 'week') setWeek(monday(today));
       if (next === tab && next === 'month') setMonth({ y: parts(today).y, m: parts(today).m });
@@ -432,6 +480,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       desk.commit();
       setTurn(diff(day, d) < 0 ? -1 : diff(day, d) > 0 ? 1 : 0);
       setDay(d);
+      setKept(NOTHING);
       if (d === today) setSeen(today);
       setTab('day');
     },
@@ -450,10 +499,15 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       desk.commit();
       setTurn(n);
       setDay(add(day, n));
+      setKept(NOTHING);
     },
     /** Соседняя неделя, месяц или — в «Итогах» — ещё и год. Итогов будущего нет. */
     page(n: 1 | -1) {
-      if (tab === 'stats' && (n < 0 || termOf(term, statDay)[1] < today)) setStatDay([stepTerm(term, statDay, n), today].sort()[0]);
+      setKept(NOTHING);
+      if (tab === 'stats' && (n < 0 || desk.range[1] < today)) {
+        if (term === 'days') setSpan(stepRange(desk.range, n));
+        else setStatDay([stepTerm(term, statDay, n), today].sort()[0]);
+      }
       if (tab === 'week') setWeek(add(week, 7 * n));
       else if (tab === 'month') setMonth((x) => stepMonth(x, n));
     },
@@ -506,6 +560,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     toggle(id: string) {
       const l = book.find(id);
       if (!l || l.kind !== 'task') return;
+      keep(id);
       const mark: Mark | null = l.state ? null : 'done';
       void desk.run(
         () => api.lineMark(id, mark, null),
@@ -537,13 +592,15 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       const shots = await got;
       if (!shots.photos.length) return void (shots.why && say(shots.why));
       desk.commit();
-      const line = blank({ day: to, ink: pen, kind: 'note' });
+      const line = blank({ day: to, ink: pen, ...bornAs(filter), kind: 'note' });
+      keep(line.id);
       if (!(await desk.run(() => api.lineAdd(asNew(line, 'Фото', null), `photos-${line.id}`)))) return;
       await desk.addPhotos(line.id, got);
       const made = book.find(line.id);
       if (made) desk.open(made, to);
     },
     mark(id: string, mark: Mark | null, text: string) {
+      keep(id);
       void desk.act(text, () => api.lineMark(id, mark, null));
     },
     star(id: string, on: boolean) {
@@ -614,7 +671,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     /** Новая строка: в конце страницы или сразу после `after`. */
     add(to: Day | null, after: string | null = null, more: Partial<Line> = {}) {
       desk.commit();
-      begin(blank({ day: to, ink: pen, ...more }), after, false);
+      begin(blank({ day: to, ink: pen, ...bornAs(filter), ...more }), after, false);
     },
     /** «+» на полочке: чистая строка на том дне, что на экране, даже если пустого места не видно. */
     addHere() {
@@ -624,7 +681,8 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
     addAt(to: Day, min: number) {
       const more = { time: toTime(min) };
       if (wide) return desk.add(to, null, more);
-      const line = blank({ day: to, ink: pen, ...more });
+      const line = blank({ day: to, ink: pen, ...bornAs(filter), ...more });
+      keep(line.id);
       desk.openSheet({ type: 'card', id: line.id, fresh: line });
     },
     write(id: string, text: string) {

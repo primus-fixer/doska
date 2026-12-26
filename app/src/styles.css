@@ -268,6 +268,35 @@
   margin-right: 4px;
 }
 
+/* Даты и значки рядом с ними — в одну строку на любом телефоне и при любом шрифте: `--room` — сколько места на букву. */
+.app.phone {
+  --room: 7.5vw;
+}
+
+.app.phone :is(.weekpage, .statpage) {
+  --room: 6vw;
+}
+
+.app.phone .date.range {
+  font-size: min(calc(26px * var(--page-f)), calc(var(--room) / var(--page-z)));
+}
+
+[data-byhand] .app.phone .date.range {
+  font-size: min(calc(35px * var(--page-k)), calc(var(--room) * 1.32 / var(--page-z)));
+}
+
+.app.phone .date.range:has(.rangebtn) {
+  --room: 5.3vw;
+}
+
+.app.phone .dw {
+  font-size: min(calc(13px * var(--page-f)), calc(3.9vw / var(--page-z)));
+}
+
+[data-byhand] .app.phone .dw {
+  font-size: min(calc(20px * var(--page-k)), calc(5.2vw / var(--page-z)));
+}
+
 /* «28 дек – 3 янв» и «Сейчас» рядом на телефоне не помещаются: к этой неделе возвращает меню «Ещё» и повторное нажатие на
    «Неделю». На узком телефоне кнопки ещё и теснее, а при крупном шрифте лупа уходит в то же меню. */
 @media (max-width: 479px) {
@@ -276,28 +305,47 @@
   }
 }
 
-@media (max-width: 399px) {
-  .app.phone .weekpage .stats-btn,
+@media (max-width: 439px) {
   [data-large] .app.phone .datebtns :is(.find, .stats-btn) {
     display: none;
   }
+}
 
-  [data-large] .app.phone :is(.weekpage, .statpage) .date.range {
-    font-size: calc(22px * var(--page-f));
+@media (max-width: 399px) {
+  .app.phone .stathead .seg.small button {
+    padding: 0 8px;
+  }
+
+  /* «Сейчас» рядом с четырьмя словами не помещается: к текущей неделе возвращает нажатие на «Неделю». */
+  [data-large] .app.phone .stathead > .btn {
+    display: none;
   }
 }
 
 @media (max-width: 359px) {
-  .app.phone :is(.dm svg, .stats-btn) {
+  .app.phone :is(.dm svg, .find, .stats-btn) {
     display: none;
   }
 
-  html:not([data-byhand]) .app.phone :is(.weekpage, .statpage) .date.range {
-    font-size: calc(22px * var(--page-f));
+  .app.phone :is(.weekpage, .statpage) .datebtns .icon-btn {
+    width: 34px;
   }
 
-  [data-byhand] .app.phone :is(.weekpage, .statpage) .date.range {
-    font-size: calc(29px * var(--page-k));
+  .app.phone .stathead > .btn {
+    display: none;
+  }
+
+  /* Под датой — «2 из 7», воронка и вид страницы. */
+  .app.phone .sum-word {
+    display: none;
+  }
+
+  .app.phone .sumrow .filter-btn {
+    width: 36px;
+  }
+
+  .app.phone .datehead > .seg.small button {
+    padding: 0 8px;
   }
 }
 
@@ -514,6 +562,179 @@
 
 .app.wide .strip {
   margin-inline: 22px 16px;
+}
+
+/* ---------- Фильтр ---------- */
+
+/* В меню слева — под разделами. Окно низкое — прокручивается он сам, а разделы на месте. */
+.side > :is(.wordmark, .navitem) {
+  flex: none;
+}
+
+.side-filter {
+  flex: 0 1 auto;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-filter-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.side-filter-head .navitem {
+  flex: 1;
+  min-width: 0;
+}
+
+.side-filter.on .navitem {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.side-filter-head .navitem > svg:last-child {
+  margin-left: -4px;
+}
+
+.side-filter.open .navitem > svg:last-child {
+  rotate: 180deg;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.choices .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* Личное и рабочее — своим цветом: и клетка, и рамка выбранного. */
+.choices .chip.work {
+  --accent: var(--work);
+  --tint: var(--workBg);
+}
+
+.choices .chip.more {
+  background: none;
+  color: var(--ink2);
+}
+
+.side-filter .choices {
+  min-height: 0;
+  gap: 10px;
+  padding: 4px 2px 6px;
+  overflow: hidden auto;
+}
+
+.side-filter .chips {
+  gap: 6px;
+}
+
+.side-filter .chip {
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+/* Полоска под датой: что показано и сколько скрыто. */
+.sift {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  margin: 0 16px 10px;
+  padding: 0 14px 0 12px;
+  border-radius: 12px;
+  background: var(--inset);
+  color: var(--ink2);
+  font-size: calc(13px * var(--lk));
+  line-height: calc(18px * var(--lkh));
+}
+
+.sift > svg {
+  flex: none;
+}
+
+.sift > span,
+.sift-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.sift-text {
+  align-self: stretch;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+}
+
+.app.phone .sift .link-btn {
+  min-height: 44px;
+}
+
+.app.wide .sift {
+  position: relative;
+  z-index: 2;
+  min-height: 36px;
+  margin-inline: 22px 16px;
+}
+
+/* Включён — воронка закрашена; что именно выбрано, говорит полоска. */
+.page .icon-btn.filter-btn.on {
+  background: none;
+}
+
+.filter-btn.on svg {
+  fill: currentColor;
+}
+
+/* Телефон: «Сделано…» и фильтр в одной строке, под датой. */
+.sumrow,
+.monthtools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monthtools {
+  justify-self: end;
+}
+
+.sumrow .filter-btn {
+  flex: none;
+  margin-block: -4px;
+}
+
+/* Окно фильтра — снизу, а страница над ним видна: выбрали — она сразу другая. */
+.screen .sheet-back:has(> .sheet.filter) {
+  place-items: end center;
+  padding: 0;
+  background: none;
+}
+
+.screen .sheet.filter {
+  width: 100%;
+  max-width: 560px;
+  max-height: 66%;
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 -12px 40px rgba(0, 0, 0, 0.3);
 }
 
 /* ---------- Строка: поле с часами, знак, текст, справа — остальное ---------- */
@@ -1031,6 +1252,13 @@
   .blk-grip {
     display: none;
   }
+}
+
+/* Скрыто фильтром: слов нет, но время занято. */
+.blk.shut {
+  border: 0;
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink3) 34%, transparent) 0 1.5px, transparent 1.5px 7px);
+  cursor: default;
 }
 
 .now {
@@ -1780,9 +2008,8 @@
   justify-self: start;
 }
 
-.app.phone .datehead.months > .btn {
-  justify-self: end;
-  margin-right: 8px;
+.app.phone .monthtools .btn {
+  margin-right: 4px;
   font-size: calc(14px * var(--page-f));
 }
 
@@ -2402,7 +2629,11 @@
 }
 
 .app.phone .datehead.shelves {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.app.phone .datehead.shelves > .date {
+  grid-column: 1 / -1;
 }
 
 .app.phone .datehead.shelves > .seg {
@@ -2566,6 +2797,49 @@
   color: var(--ink2);
   font-size: calc(13px * var(--lk));
   font-weight: 400;
+}
+
+.app.phone .stathead > .btn {
+  justify-self: end;
+  margin-right: 8px;
+  font-size: calc(14px * var(--page-f));
+}
+
+/* Недавняя командировка в выборе своих дней: имя и даты. */
+.chip.event {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.chip.event span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip.event small {
+  flex: none;
+  color: var(--ink2);
+}
+
+/* Свои дни: нажали на них в заголовке — выбрать другие. */
+.rangebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.rangebtn svg {
+  color: var(--ink3);
 }
 
 /* Главное число и чьи дела считать. */
@@ -4494,7 +4768,8 @@
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
-  .app.phone .datehead.months > :is(.seg, .btn) {
+  .app.phone .datehead.months > :is(.seg, .monthtools),
+  .app.phone .datehead.shelves > .date {
     grid-column: auto;
   }
 

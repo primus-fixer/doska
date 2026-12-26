@@ -226,7 +226,7 @@
 }
 
 /* Зерно — по одной маске на кусок доски: и текст, и знаки, и рамки кнопок. */
-[data-byhand] .page :is(.datehead, .strip, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .wsum, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips, .st-sum, .st-cols, .st-month, .st-year, .st-hint, .st-figs, .st-row, .st-part > .sec, .st-title, .st-line, .st-group),
+[data-byhand] .page :is(.datehead, .strip, .sift, .ink-layer, .hours, .loose, .wstrip, .wdate, .wdh > *, .wsum, .ribbon, .mgrid, .habits, .htr, .hrow, .hruler, .hnew, .hempty, .blank span, .set, .found, .part > .sec, .part-head, .searchbox > .chips, .st-sum, .st-cols, .st-month, .st-year, .st-hint, .st-figs, .st-row, .st-part > .sec, .st-title, .st-line, .st-group),
 [data-byhand] .rows::before,
 .look-board .sw-line {
   -webkit-mask: var(--grain) 0 0 / 192px;
@@ -270,7 +270,7 @@
 }
 
 /* Нажатое и главное — заштриховано: сплошная заливка мелом мешала бы читать надпись. */
-[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on) {
+[data-byhand] .page :is(.btn.primary, .seg button.on, .icon-btn.on:not(.filter-btn)) {
   background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 23%, transparent) 0 3px, color-mix(in srgb, var(--ink) 7%, transparent) 3px 8px);
   color: var(--ink);
 }
@@ -398,6 +398,18 @@
   background: none;
   font-size: calc(22px * var(--page-k));
   line-height: calc(24px * var(--page-fl));
+}
+
+[data-byhand] .sift {
+  border: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent);
+  border-radius: 16px 12px 17px 11px / 12px 16px 11px 17px;
+  background: none;
+  color: var(--ink);
+}
+
+[data-byhand] .blk.shut {
+  border: 0;
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink) 24%, transparent) 0 2px, transparent 2px 8px);
 }
 
 [data-byhand] .wdate .wn {
@@ -665,6 +677,10 @@
 .look-plain .blk.work {
   background: var(--workBg);
   color: var(--work);
+}
+
+.look-plain .blk.shut {
+  background: repeating-linear-gradient(-52deg, color-mix(in srgb, var(--ink3) 30%, transparent) 0 1.5px, transparent 1.5px 7px);
 }
 
 .look-plain :is(.ribbon, .mt.bar) {

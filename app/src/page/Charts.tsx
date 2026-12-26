@@ -158,9 +158,9 @@ export function Meter({ part, ink, seed, track }: { part: number; ink: Ink; seed
 }
 
 /** Столбики с общим низом: число сверху, подпись снизу. */
-export function Columns({ children, label }: { children: ReactNode; label: string }) {
+export function Columns({ children, label, n = 7 }: { children: ReactNode; label: string; n?: number }) {
   return (
-    <div className="st-cols" role="group" aria-label={label}>
+    <div className="st-cols" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
       {children}
     </div>
   );

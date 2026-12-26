@@ -2,10 +2,12 @@
 // Второй вид — по разделам: сверху дела и шкала, снизу события и заметки; на телефоне они идут друг под другом.
 import { openMenu, type MenuItem } from '@primus-fixer/kit/ui';
 import type { Kind } from '../api';
-import { linesOf, usePage } from '../book';
+import { linesOf, useLeftovers, usePage } from '../book';
 import { MONTHS, WEEKDAYS, dayMonth, monday, near, parts, weekday, type Day } from '../dates';
 import { useDeskContext, type Printed } from '../desk';
+import { fits, isOn } from '../filter';
 import { busyText } from '../hours';
+import { FilterButton, FilterStrip } from '../page/Filter';
 import { HabitStrip } from '../page/Habits';
 import { Hours } from '../page/Hours';
 import { Rows } from '../page/Rows';
@@ -79,7 +81,7 @@ function LayoutButton() {
 
 function DateHead({ day }: { day: Day }) {
   const desk = useDeskContext();
-  const page = usePage(day);
+  const page = desk.show(usePage(day));
   const { d, m, y } = parts(day);
   const [done, all] = doneOf(day, page);
   const words = [WEEKDAYS[weekday(day)], near(day, desk.today) || (y !== parts(desk.today).y ? String(y) : '')].filter(Boolean).join(', ');
@@ -124,7 +126,18 @@ function DateHead({ day }: { day: Day }) {
         </button>
         {!desk.wide && <PrintButton what="day" />}
       </div>
-      <p className="sum">{!page ? '' : all ? `Сделано ${done} из ${all}` : 'Дел нет'}</p>
+      <div className="sumrow">
+        <p className="sum">
+          {page && all > 0 && (
+            <>
+              <span className="sum-word">Сделано </span>
+              {done} из {all}
+            </>
+          )}
+          {page && !all && 'Дел нет'}
+        </p>
+        <FilterButton />
+      </div>
       {!desk.wide && (
         <Seg
           small
@@ -141,11 +154,13 @@ function DateHead({ day }: { day: Day }) {
   );
 }
 
-/** «Вчера осталось 3» — утром, пока недоделанное не разобрали. */
+/** «Вчера осталось 3» — утром, пока недоделанное не разобрали. Включён фильтр — сколько из них под него подходит. */
 function Strip() {
   const desk = useDeskContext();
-  const left = desk.now?.left ?? 0;
-  if (!left) return null;
+  const all = desk.now?.left ?? 0;
+  const list = useLeftovers();
+  const left = isOn(desk.filter) ? (list?.filter((l) => fits(l, desk.filter)).length ?? 0) : all;
+  if (!all || !left) return null;
   return (
     <div className="strip">
       <span>
@@ -195,6 +210,7 @@ export default function DayScreen() {
     <div className={`page spread${parts ? ' parts' : ''}`}>
       <section className="leaf">
         <DateHead day={day} />
+        <FilterStrip hidden={desk.hidden([page])} />
         {list && (
           <div className="leaf-scroll" key={day} data-turn={desk.turn || undefined}>
             <Turned />

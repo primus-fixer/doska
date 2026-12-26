@@ -114,6 +114,6 @@ export function applyLook(p: LookPrefs): 'light' | 'dark' {
   for (const id of Object.keys(LOOKS)) root.classList.toggle(`look-${id}`, id === p.look);
   root.dataset.paper = current.papers ? (current.papers[p.paper] ? p.paper : 'line') : 'none';
   root.toggleAttribute('data-byhand', !!current.byHand);
-  root.toggleAttribute('data-large', textZoom().font > 1.15);
+  root.toggleAttribute('data-large', textZoom().font > 1.1);
   return applyTheme({ light: lookTokens(p, 'light'), dark: lookTokens(p, 'dark') }, p.mode);
 }

@@ -1,7 +1,7 @@
 // Страницы на экране: что показано, лежит здесь; после каждой правки и после обмена перечитывается у ядра. Правки идут
 // строго друг за другом. То, что видно сразу (отметка, текст), меняется на экране до ответа ядра.
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
-import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type Stats, type Tag, type Term } from './api';
+import { api, type Amount, type DaySum, type Done, type Habit, type Line, type Now, type Packs, type Page, type StatAsk, type Stats, type Tag } from './api';
 import type { Day } from './dates';
 import { marked } from './habits';
 
@@ -237,17 +237,20 @@ const NONE: Tag[] = [];
 /** Метки, которые уже есть: частые — первыми. */
 export const useTags = () => useRead<Tag[]>(api.tags) ?? NONE;
 
-/** Итоги недели, месяца или года, где стоит этот день. Пока читается другой период — прежние: экран не мигает. */
-export function useStats(term: Term, day: Day): Stats | null {
+/** Итоги за дни, о которых спросили. Пока читаются другие — прежние: экран не мигает; `null` в вопросе — не читать. */
+export function useStats(ask: StatAsk | null): Stats | null {
   const v = useVersion();
   const [got, set] = useState<Stats | null>(null);
+  const key = JSON.stringify(ask);
   useEffect(() => {
+    if (!ask) return;
     let alive = true;
-    inOrder(() => api.stats(term, day)).then((s) => alive && !writing && set(s), complain);
+    inOrder(() => api.stats(ask)).then((s) => alive && !writing && set(s), complain);
     return () => {
       alive = false;
     };
-  }, [term, day, v]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, v]);
   return got;
 }
 

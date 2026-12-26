@@ -221,7 +221,8 @@ function PaperPart({ title, n, gut, line, grid, children }: { title: string; n: 
   );
 }
 
-export function DayPaper({ day, page, habits, size, show, hours, start }: { day: Day; page: Page | undefined; habits: Habit[]; size: Size; show: Show; hours?: [number, number]; start: number }) {
+/** `note` — что на листе не всё: «только рабочее». */
+export function DayPaper({ day, page, habits, size, show, hours, start, note }: { day: Day; page: Page | undefined; habits: Habit[]; size: Size; show: Show; hours?: [number, number]; start: number; note?: string }) {
   const M = DAY[size];
   const [short, long] = SHEET[size];
   const { marks } = lookOf(show);
@@ -315,7 +316,7 @@ export function DayPaper({ day, page, habits, size, show, hours, start }: { day:
               <span className="pp-m num">
                 {MONTHS[m - 1]} {y}
               </span>
-              <span className="pp-w">{[WEEKDAYS[weekday(day)], unusual(day, off)].filter(Boolean).join(', ')}</span>
+              <span className="pp-w">{[WEEKDAYS[weekday(day)], unusual(day, off), note].filter(Boolean).join(', ')}</span>
               {both && <Key />}
               <span className="pp-sum num">{i ? `лист ${i + 1}` : done ? `Сделано ${done} из ${tasks.length}` : ''}</span>
             </header>
@@ -417,7 +418,7 @@ function flow(steps: number[][], room: number): Spread[] {
   return Array.from({ length: Math.ceil(cols.length / 2) }, (_, k) => [cols[k * 2], cols[k * 2 + 1] ?? []]);
 }
 
-export function WeekPaper({ week, pages, habits, size, show }: { week: Day; pages: (Page | undefined)[]; habits: Habit[]; size: Size; show: Show }) {
+export function WeekPaper({ week, pages, habits, size, show, note }: { week: Day; pages: (Page | undefined)[]; habits: Habit[]; size: Size; show: Show; note?: string }) {
   const M = WEEK[size];
   const [short, long] = SHEET[size];
   const days = Array.from({ length: 7 }, (_, i) => add(week, i));
@@ -499,6 +500,7 @@ export function WeekPaper({ week, pages, habits, size, show }: { week: Day; page
     <header className="pw-head num" style={{ height: mm(M.head) }}>
       <span>
         {range(week, add(week, 6))} {parts(add(week, 6)).y}
+        {note && <span className="pp-sum pw-only">{note}</span>}
       </span>
       <span className="pw-right">
         {both && <Key />}
