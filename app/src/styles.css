@@ -460,6 +460,7 @@
 }
 
 .icon-btn.on {
+  border-radius: 12px;
   background: var(--inset);
 }
 

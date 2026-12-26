@@ -1,7 +1,7 @@
 // Строки одной страницы и чистое место под ними: нажали — пишете.
 import { useState, type ReactNode } from 'react';
 import type { Kind, Line } from '../api';
-import { usePage } from '../book';
+import { linesOf, usePage } from '../book';
 import type { Day } from '../dates';
 import { useDeskContext, type Edit } from '../desk';
 import { look } from '../looks';
@@ -60,8 +60,8 @@ export function Rows({ day, compact, area, spans = true, fold = false, part }: {
   if (here >= i) rows.push(<i key="drop" className="drop" />);
   const long = spans && (!part || part === 'event') ? (page?.spans ?? []) : [];
   const empty = !!page && !body.length && !long.length;
-  // Пусто из-за фильтра — страница не чистая.
-  const sifted = empty && desk.hidden([full]) > 0;
+  // Пусто из-за фильтра — страница или раздел не чистые.
+  const sifted = empty && linesOf(full).some(mine);
   const [hint, more] = part ? HINTS[part] : [day ? HINTS.task[0] : 'Здесь дела без даты', 'Новая строка'];
 
   return (

@@ -42,6 +42,12 @@ export function CardSheet({ id: opened, fresh }: { id: string; fresh?: Line }) {
   const live = useRef(line);
   live.current = line;
 
+  // Правят отсюда — под фильтром строка остаётся на странице.
+  useEffect(() => {
+    desk.keep(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
   // Карточку открыли раньше, чем прочиталась строка.
   useEffect(() => {
     if (!line || loaded.current) return;

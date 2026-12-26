@@ -435,6 +435,8 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
       setKept(NOTHING);
       if (p.ink) setPenState(p.ink);
     },
+    /** Эту строку правят: под фильтром она остаётся на месте. */
+    keep,
     /** Страница под фильтром. */
     show: (p: Page | undefined) => p && sift(p, filter, kept),
     /** Сколько строк на этих страницах скрыто. */
@@ -610,6 +612,7 @@ export function useDesk(wide: boolean, guess: boolean, fail: (e: unknown) => voi
         if (on && taken >= 3) return say('Главных дел на день — не больше трёх');
         return desk.change({ top: on ? 1 : 0 });
       }
+      keep(id);
       void desk.run(() => api.lineStar(id, on, s?.id === id ? s.key : null));
     },
     /** Меняет поля готовой строки; `local` — что видно сразу. */

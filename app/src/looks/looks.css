@@ -275,6 +275,10 @@
   color: var(--ink);
 }
 
+[data-byhand] .page .icon-btn.on {
+  border-radius: 14px 10px 15px 9px / 10px 14px 9px 15px;
+}
+
 [data-byhand] .page .btn.primary {
   border-color: var(--ink);
 }
