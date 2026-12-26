@@ -67,6 +67,8 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
         super.load(webView)
         ContextCompat.registerReceiver(activity.applicationContext, changed, IntentFilter(Day.CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         shortcuts()
+        // «Доску» запустило само нажатие: её окно уже показано, а этот код появился только сейчас — `onResume` прошёл без него.
+        asked(activity)
     }
 
     private fun tell(event: String) {
@@ -76,7 +78,9 @@ class DayPlugin(private val activity: Activity) : Plugin(activity) {
     override fun onNewIntent(intent: Intent) = take(intent)
 
     /** Окно могли закрыть и открыть заново нажатием на виджет: тогда просьба — в нём самом, а не в `onNewIntent`. */
-    override fun onResume(activity: AppCompatActivity) {
+    override fun onResume(activity: AppCompatActivity) = asked(activity)
+
+    private fun asked(activity: Activity) {
         take(activity.intent)
         // Повернули телефон или вернулись из недавних — второй раз по тому же нажатию не открывать.
         if (activity.intent?.action == Go.OPEN) activity.intent = Intent(Intent.ACTION_MAIN)
