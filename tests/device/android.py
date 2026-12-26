@@ -360,6 +360,7 @@ def main(apk, only=()):
         "widgets": lambda: widgets(page, r),
         "previews": lambda: previews(page, water, charge),
         "icon": lambda: icon(page),
+        "opens": lambda: opens(page),
         "marks": lambda: marks(page),
         "habits": lambda: habits(page, water, charge),
         "reminders": lambda: reminders(page, parcel),
@@ -453,6 +454,37 @@ def icon(page):
     sh(f"am start -a {APP}.OPEN -d doska://open//2026-12-26 --es what '' --es day 2026-12-26 -n {APP}/.MainActivity")
     check("день из виджета «Неделя» открывает его страницу", until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == "26", 8), page.js("document.querySelector('.date')?.textContent"))
     page.js("[...document.querySelectorAll('.bottomnav button')][0].click()")
+    home()
+
+
+def opens(page):
+    step("Нажатие, которое само запускает «Доску»")
+
+    def close(swiped=False):
+        """Процесса нет; `swiped` — и окна тоже: «Доску» смахнули из недавних."""
+        home()
+        if swiped:
+            task = re.search(rf"taskId=(\d+)[^\n]*{APP}", sh("am stack list"))
+            sh(f"am stack remove {task.group(1)}" if task else "true")
+            time.sleep(1)
+        sh(f"am kill {APP}")
+        if not until(lambda: not sh(f"pidof {APP}").strip(), 10):
+            print("  «Доска» не закрылась", sh(f"pidof {APP}").strip(), sh("am stack list")[:600])
+
+    def go(what):
+        sh(f"am start -a {APP}.OPEN -d doska://open/{what}/ --es what {what} --es day '' -n {APP}/.MainActivity")
+        page.connect()
+
+    where = lambda: page.js("document.querySelector('.bottomnav button.on')?.textContent + (document.querySelector('.hrow') ? ', привычки' : '')")  # noqa: E731
+    for swiped, name in [(False, "Android закрыл процесс"), (True, "смахнули из недавних")]:
+        close(swiped)
+        go("habits")
+        check(f"{name}: «Привычки» из виджета", until(lambda: where() == "Месяц, привычки", 10), where())
+        close()
+        sh(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
+        page.connect()
+        time.sleep(2)
+        check(f"{name}: потом открыли значком — «Сегодня», а не прошлое нажатие", where() == "Сегодня", where())
     home()
 
 
@@ -815,12 +847,8 @@ def details(page):
     check("нажали — его страница, строка подсвечена", until(lambda: page.js("document.querySelector('.entry.flash .t')?.textContent") == "созвон", 5), (day, page.js("document.querySelector('.date')?.textContent")))
     sh("input keyevent KEYCODE_BACK")
     check("«Назад» возвращает на сегодня", until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == str(int(page.today()[-2:])), 5) and APP in front(), front())
-    # «Доску» запускает само нажатие.
-    home()
-    sh(f"am kill {APP}")
     sh(f"am start -a {APP}.OPEN -d doska://open/sets/ --es what sets --es day '' -n {APP}/.MainActivity")
-    page.connect()
-    check("действие значка открывает «Наборы» и при закрытой «Доске»", until(lambda: page.js("document.querySelector('.set .sec')?.textContent") == "Командировка", 8), page.js("document.querySelector('h1')?.textContent"))
+    check("действие значка открывает «Наборы»", until(lambda: page.js("document.querySelector('.set .sec')?.textContent") == "Командировка", 8), page.js("document.querySelector('h1')?.textContent"))
     shot("11-наборы")
     touch(page, ".set .btn")
     touch(page, "[aria-label='Следующий месяц']")
