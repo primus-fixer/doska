@@ -815,8 +815,12 @@ def details(page):
     check("нажали — его страница, строка подсвечена", until(lambda: page.js("document.querySelector('.entry.flash .t')?.textContent") == "созвон", 5), (day, page.js("document.querySelector('.date')?.textContent")))
     sh("input keyevent KEYCODE_BACK")
     check("«Назад» возвращает на сегодня", until(lambda: page.js("document.querySelector('.date .dn')?.textContent") == str(int(page.today()[-2:])), 5) and APP in front(), front())
+    # «Доску» запускает само нажатие.
+    home()
+    sh(f"am kill {APP}")
     sh(f"am start -a {APP}.OPEN -d doska://open/sets/ --es what sets --es day '' -n {APP}/.MainActivity")
-    check("действие значка открывает «Наборы»", until(lambda: page.js("document.querySelector('.set .sec')?.textContent") == "Командировка", 8), page.js("document.querySelector('h1')?.textContent"))
+    page.connect()
+    check("действие значка открывает «Наборы» и при закрытой «Доске»", until(lambda: page.js("document.querySelector('.set .sec')?.textContent") == "Командировка", 8), page.js("document.querySelector('h1')?.textContent"))
     shot("11-наборы")
     touch(page, ".set .btn")
     touch(page, "[aria-label='Следующий месяц']")
@@ -979,8 +983,9 @@ def totals(page):
     check("она открывает итоги этой недели, числа те же", got and got[1].startswith("21–27 дек") and got[2] == week, (shown(), week))
     time.sleep(1)
     shot("19-итоги-недели")
-    touch(page, ".st-words textarea")
-    sh("input text 'Bilety%skupil,%sveschi%ssobral'")
+    # Мимо поля буквы стали бы клавишами «Доски».
+    if touch(page, ".st-words textarea"):
+        sh("input text 'Bilety%skupil,%sveschi%ssobral'")
     said = lambda: [w["text"] for w in ask("week", "2026-12-21", sunday)["words"]]  # noqa: E731
     check("свои слова записались сами", until(lambda: said() == ["Bilety kupil, veschi sobral"], 8), said())
     shot("19-слова")
